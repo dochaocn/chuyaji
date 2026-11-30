@@ -59,6 +59,14 @@
         <input v-model="feedingType" class="input" placeholder="例如 母乳 / 配方奶 / 混合" />
       </view>
       <view class="field">
+        <text class="lab">喂养间隔</text>
+        <view class="input-with-unit">
+          <input v-model="feedingIntervalHours" class="input" type="digit" placeholder="例如 3" />
+          <text class="input-unit">h 小时</text>
+        </view>
+        <text class="field-hint">用于首页估算下次喂养时间，留空表示暂不计算。</text>
+      </view>
+      <view class="field">
         <text class="lab">备注</text>
         <textarea v-model="note" class="area" placeholder="可补充特殊情况或提醒" />
       </view>
@@ -89,6 +97,7 @@ const birthWeightG = ref("");
 const birthHeightCM = ref("");
 const birthHospital = ref("");
 const feedingType = ref("");
+const feedingIntervalHours = ref("");
 const note = ref("");
 
 onLoad((query: Record<string, string | undefined>) => {
@@ -153,6 +162,7 @@ async function loadExisting() {
     birthHeightCM.value = baby.birth_height_cm ? String(baby.birth_height_cm) : "";
     birthHospital.value = baby.birth_hospital || "";
     feedingType.value = baby.feeding_type || "";
+    feedingIntervalHours.value = baby.feeding_interval_hours ? String(baby.feeding_interval_hours) : "";
     note.value = baby.note || "";
   } catch (error) {
     console.error(error);
@@ -163,6 +173,11 @@ async function loadExisting() {
 async function save() {
   if (!nickname.value.trim()) {
     uni.showToast({ title: "请输入昵称", icon: "none" });
+    return;
+  }
+  const feedingInterval = toNumber(feedingIntervalHours.value);
+  if (feedingIntervalHours.value.trim() && (!feedingInterval || feedingInterval < 0)) {
+    uni.showToast({ title: "请输入大于 0 的喂养间隔", icon: "none" });
     return;
   }
   loading.value = true;
@@ -177,6 +192,7 @@ async function save() {
       birth_height_cm: toNumber(birthHeightCM.value),
       birth_hospital: birthHospital.value.trim() || undefined,
       feeding_type: feedingType.value.trim() || undefined,
+      feeding_interval_hours: feedingInterval ?? 0,
       note: note.value.trim() || undefined,
     };
     const result = babyId.value ? await apiPatchBaby(babyId.value, body) : await apiCreateBaby(body);
@@ -289,6 +305,23 @@ async function save() {
   line-height: 1.55;
   padding-top: 26rpx;
   padding-bottom: 26rpx;
+}
+
+.input-with-unit {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.input-with-unit .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-unit {
+  flex-shrink: 0;
+  font-size: 25rpx;
+  color: $cj-text-secondary;
 }
 
 .picker-input {

@@ -23,6 +23,7 @@ type babyOut struct {
 	BirthHeightCM *float64   `json:"birth_height_cm,omitempty"`
 	BirthHospital string     `json:"birth_hospital,omitempty"`
 	FeedingType   string     `json:"feeding_type,omitempty"`
+	FeedInterval  float64    `json:"feeding_interval_hours,omitempty"`
 	Note          string     `json:"note,omitempty"`
 }
 
@@ -40,6 +41,7 @@ func babyToOut(b *model.Baby) babyOut {
 		BirthHeightCM: b.BirthHeightCM,
 		BirthHospital: b.BirthHospital,
 		FeedingType:   b.FeedingType,
+		FeedInterval:  b.FeedInterval,
 		Note:          b.Note,
 	}
 }
@@ -81,6 +83,7 @@ type createBabyReq struct {
 	BirthHeightCM *float64   `json:"birth_height_cm"`
 	BirthHospital string     `json:"birth_hospital" binding:"omitempty,max=128"`
 	FeedingType   string     `json:"feeding_type" binding:"omitempty,max=32"`
+	FeedInterval  *float64   `json:"feeding_interval_hours" binding:"omitempty,gte=0"`
 	Note          string     `json:"note" binding:"omitempty,max=1024"`
 }
 
@@ -105,6 +108,10 @@ func (h *Handler) CreateBaby(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 		return
 	}
+	feedingIntervalHours := 0.0
+	if req.FeedInterval != nil {
+		feedingIntervalHours = *req.FeedInterval
+	}
 	b := model.Baby{
 		UserID:        uid,
 		FamilyID:      familyID,
@@ -117,6 +124,7 @@ func (h *Handler) CreateBaby(c *gin.Context) {
 		BirthHeightCM: req.BirthHeightCM,
 		BirthHospital: req.BirthHospital,
 		FeedingType:   req.FeedingType,
+		FeedInterval:  feedingIntervalHours,
 		Note:          req.Note,
 	}
 	if err := h.DB.Create(&b).Error; err != nil {
@@ -160,6 +168,7 @@ type patchBabyReq struct {
 	BirthHeightCM *float64   `json:"birth_height_cm"`
 	BirthHospital *string    `json:"birth_hospital"`
 	FeedingType   *string    `json:"feeding_type"`
+	FeedInterval  *float64   `json:"feeding_interval_hours" binding:"omitempty,gte=0"`
 	Note          *string    `json:"note"`
 }
 
@@ -215,6 +224,9 @@ func (h *Handler) PatchBaby(c *gin.Context) {
 	}
 	if req.FeedingType != nil {
 		b.FeedingType = *req.FeedingType
+	}
+	if req.FeedInterval != nil {
+		b.FeedInterval = *req.FeedInterval
 	}
 	if req.Note != nil {
 		b.Note = *req.Note

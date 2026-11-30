@@ -835,6 +835,10 @@ components:
           type: string
         feeding_type:
           type: string
+        feeding_interval_hours:
+          type: number
+          minimum: 0
+          description: 喂养间隔小时数，0 表示未设置
         note:
           type: string
 
@@ -863,6 +867,10 @@ components:
           type: string
         feeding_type:
           type: string
+        feeding_interval_hours:
+          type: number
+          minimum: 0
+          description: 喂养间隔小时数，0 表示未设置
         note:
           type: string
 

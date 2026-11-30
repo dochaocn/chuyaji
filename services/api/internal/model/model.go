@@ -63,9 +63,10 @@ type Baby struct {
 	BirthDate     *time.Time
 	BirthWeightG  *int
 	BirthHeightCM *float64
-	BirthHospital string `gorm:"size:128"`
-	FeedingType   string `gorm:"size:32"`
-	Note          string `gorm:"size:1024"`
+	BirthHospital string  `gorm:"size:128"`
+	FeedingType   string  `gorm:"size:32"`
+	FeedInterval  float64 `gorm:"column:feeding_interval_hours;not null;default:0"`
+	Note          string  `gorm:"size:1024"`
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }

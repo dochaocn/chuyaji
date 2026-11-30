@@ -75,6 +75,12 @@
           </view>
         </view>
 
+        <view v-if="isPostnatalStage" class="panel feeding-next-panel">
+          <text class="feeding-next-title">下次喂养</text>
+          <text class="feeding-next-time">{{ nextFeedingTimeLabel || "—" }}</text>
+          <text class="feeding-next-remaining">{{ feedingRemainingLabel }}</text>
+        </view>
+
         <!-- 时间线 -->
         <view class="panel">
           <view class="panel-head">
@@ -148,12 +154,13 @@
 </template>
 
 <script setup lang="ts">
-import { onShow } from "@dcloudio/uni-app";
+import { onHide, onShow } from "@dcloudio/uni-app";
 import { computed, ref } from "vue";
 import { SHOW_FAMILY_FEATURES } from "@/api/config";
 import {
   apiBabyDashboard,
   apiCreateRecord,
+  apiListRecords,
   apiListBabies,
   apiMe,
   type Baby,
@@ -195,6 +202,7 @@ const dashboard = ref<{
     birth_date?: string;
     edd_date?: string;
     lmp_date?: string;
+    feeding_interval_hours?: number;
   } | null;
   phase_summary?: { stage: "prenatal" | "postnatal"; record_count: number };
   latest_records: RecordItem[];
@@ -205,6 +213,9 @@ const dashboard = ref<{
 const babies = ref<Baby[]>([]);
 const showQuickSheet = ref(false);
 const quickTemplate = ref<RecordTemplate | null>(null);
+const lastFeedingRecordAt = ref("");
+const countdownNow = ref(Date.now());
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 const isPostnatalStage = computed(() => isPostnatal(dashboard.value?.profile?.birth_date));
 
@@ -264,6 +275,35 @@ const diaperStatusLabel = computed(() => {
 });
 const feedingTodayCount = computed(() => dailySummary.value?.feeding?.count ?? 0);
 
+const nextFeedingAt = computed(() => {
+  const intervalHours = dashboard.value?.profile?.feeding_interval_hours ?? 0;
+  const lastFeedingTime = Date.parse(lastFeedingRecordAt.value);
+  if (intervalHours <= 0 || !Number.isFinite(lastFeedingTime)) return null;
+  return lastFeedingTime + intervalHours * 60 * 60 * 1000;
+});
+
+const nextFeedingTimeLabel = computed(() => {
+  if (nextFeedingAt.value === null) return "";
+  return formatDateTime(new Date(nextFeedingAt.value).toISOString());
+});
+
+const feedingRemainingLabel = computed(() => {
+  if (!(dashboard.value?.profile?.feeding_interval_hours ?? 0)) {
+    return "请在宝宝档案中设置喂养间隔";
+  }
+  if (!lastFeedingRecordAt.value || nextFeedingAt.value === null) {
+    return "记录一次喂养后开始计算";
+  }
+  const remainingMs = nextFeedingAt.value - countdownNow.value;
+  if (remainingMs <= 0) return "已到喂养时间";
+  const remainingMinutes = Math.ceil(remainingMs / 60_000);
+  const hours = Math.floor(remainingMinutes / 60);
+  const minutes = remainingMinutes % 60;
+  if (hours > 0 && minutes > 0) return `还剩 ${hours} 小时 ${minutes} 分钟`;
+  if (hours > 0) return `还剩 ${hours} 小时`;
+  return `还剩 ${minutes} 分钟`;
+});
+
 type TimelineRow = {
   item: RecordItem;
   typeLabel: string;
@@ -321,6 +361,7 @@ function previewRow(row: TimelineRow, idx: number) {
 }
 
 onShow(async () => {
+  startCountdownClock();
   auth.loadToken();
   session.load();
   if (!auth.token) {
@@ -332,6 +373,22 @@ onShow(async () => {
     loadDashboard();
   }
 });
+
+onHide(stopCountdownClock);
+
+function startCountdownClock() {
+  if (countdownTimer) return;
+  countdownNow.value = Date.now();
+  countdownTimer = setInterval(() => {
+    countdownNow.value = Date.now();
+  }, 30_000);
+}
+
+function stopCountdownClock() {
+  if (!countdownTimer) return;
+  clearInterval(countdownTimer);
+  countdownTimer = null;
+}
 
 /**
  * 身份以家庭接口同步到 session 为准；万一家庭成员里取不到，
@@ -373,6 +430,19 @@ async function loadDashboard() {
     babies.value = babyPage.items || [];
     if (data.profile?.id) {
       session.setBaby(data.profile.id);
+      lastFeedingRecordAt.value = "";
+      try {
+        const feedingPage = await apiListRecords(data.profile.id, {
+          limit: 1,
+          phase: "postnatal",
+          record_type: "feeding",
+        });
+        lastFeedingRecordAt.value = feedingPage.items?.[0]?.occurred_at || "";
+      } catch (error) {
+        console.error(error);
+      }
+    } else {
+      lastFeedingRecordAt.value = "";
     }
   } catch (error) {
     console.error(error);
@@ -639,6 +709,37 @@ function goTimeline() {
   gap: 4rpx;
   font-size: 20rpx;
   color: $cj-text-secondary;
+}
+
+.feeding-next-panel {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding-top: 16rpx;
+  padding-bottom: 16rpx;
+  white-space: nowrap;
+}
+
+.feeding-next-title {
+  flex-shrink: 0;
+  font-size: 24rpx;
+  color: $cj-text-muted;
+}
+
+.feeding-next-time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 24rpx;
+  font-weight: $cj-fw-title;
+  color: $cj-ink;
+}
+
+.feeding-next-remaining {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 24rpx;
+  color: $cj-primary-dark;
 }
 
 /* 时间线 */

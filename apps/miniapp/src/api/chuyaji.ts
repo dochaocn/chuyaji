@@ -13,6 +13,7 @@ export interface Baby {
   birth_height_cm?: number;
   birth_hospital?: string;
   feeding_type?: string;
+  feeding_interval_hours?: number;
   note?: string;
 }
 

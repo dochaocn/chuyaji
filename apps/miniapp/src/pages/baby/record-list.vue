@@ -55,6 +55,23 @@
       @scrolltolower="onScrollToBottom"
     >
       <view class="list-scroll-inner">
+        <view v-if="rangeRecordCount !== null" class="range-summary">
+          <view class="range-summary-head">
+            <text class="range-summary-title">区间统计</text>
+            <text class="range-summary-count">{{ rangeRecordCount }} 条</text>
+          </view>
+          <view v-if="feedingRangeStats" class="range-summary-line">
+            <text class="range-summary-label">喂养</text>
+            <text>日均 {{ feedingRangeStats.average }}ml</text>
+            <text>总计 {{ feedingRangeStats.total }}ml</text>
+          </view>
+          <view v-if="diaperRangeStats" class="range-summary-line">
+            <text class="range-summary-label">排便</text>
+            <text>日均 {{ diaperRangeStats.average }}次</text>
+            <text>总计 {{ diaperRangeStats.total }}次</text>
+          </view>
+        </view>
+
         <view v-if="loading && !records.length" class="placeholder">加载中…</view>
         <view v-else-if="!records.length" class="placeholder">
           {{ emptyText }}
@@ -65,7 +82,6 @@
             
             <view class="group-header">
               <text class="group-title">{{ group.label }}</text>
-              <text class="group-count">{{ group.items.length }} 条</text>
             </view>
 
             
@@ -121,7 +137,7 @@ import {
   resolveRecordSummary,
   templateForType,
 } from "@/utils/recordTypes";
-import { formatDateTime, shanghaiMonthKey } from "@/utils/datetime";
+import { formatDateTime, shanghaiMonthKey, shanghaiParts } from "@/utils/datetime";
 
 /** 首屏与每次触底加载条数 */
 const PAGE_SIZE = 30;
@@ -152,6 +168,8 @@ const quickDateOptions = [
   { value: "yesterday", label: "昨日" },
 ] as const;
 
+const hiddenTimelineTypeFilters = new Set(["development", "checkup", "vaccine", "sleep"]);
+
 const phaseFilterOptions = computed(() => {
   const opts = BABY_PHASE_FILTER_OPTIONS;
   if (preferPostnatalFirst.value) {
@@ -162,14 +180,19 @@ const phaseFilterOptions = computed(() => {
 
 /** 二级联动：「全部」下展示所有类型（顺序随宝宝阶段）；选定某一时期后仅展示该期类型（类型可多选） */
 function allTypeOptionsForPhase() {
+  let options: { value: string; label: string }[];
   if (selectedPhase.value === "all") {
     if (preferPostnatalFirst.value) {
-      return [...RECORD_TYPES.postnatal, ...RECORD_TYPES.prenatal];
+      options = [...RECORD_TYPES.postnatal, ...RECORD_TYPES.prenatal];
+    } else {
+      options = BABY_RECORD_TYPE_FILTER_OPTIONS;
     }
-    return BABY_RECORD_TYPE_FILTER_OPTIONS;
+  } else if (selectedPhase.value === "prenatal") {
+    options = [...RECORD_TYPES.prenatal];
+  } else {
+    options = [...RECORD_TYPES.postnatal];
   }
-  if (selectedPhase.value === "prenatal") return [...RECORD_TYPES.prenatal];
-  return [...RECORD_TYPES.postnatal];
+  return options.filter((option) => !hiddenTimelineTypeFilters.has(option.value));
 }
 
 /** 类型清单固定跟随阶段，不随筛选结果收缩（否则选中一个类型后其余选项会消失） */
@@ -198,6 +221,18 @@ type BabyListEntry = {
   showSummaryNote: boolean;
   summary: string;
 };
+
+type BabyRecordGroup = {
+  label: string;
+  items: BabyListEntry[];
+};
+
+const feedingRangeStats = ref<{ average: number; total: number } | null>(null);
+const diaperRangeStats = ref<{ average: number; total: number } | null>(null);
+const rangeRecordCount = ref<number | null>(null);
+let feedingStatsRequestId = 0;
+let diaperStatsRequestId = 0;
+let rangeCountRequestId = 0;
 
 function phaseChipActive(val: PhaseChipValue) {
   return selectedPhase.value === val;
@@ -285,7 +320,7 @@ async function primeDefaultFilters() {
 }
 
 const groupedRecords = computed(() => {
-  const map = new Map<string, { label: string; items: BabyListEntry[] }>();
+  const map = new Map<string, BabyRecordGroup>();
   for (const r of filteredRecords.value) {
     const key = shanghaiMonthKey(r.occurred_at);
     if (!map.has(key)) {
@@ -342,6 +377,9 @@ async function loadRecords(reset = false) {
     records.value = [];
     nextCursor.value = undefined;
     hasMore.value = true;
+    void loadRangeRecordCount();
+    void loadFeedingRangeStats();
+    void loadDiaperRangeStats();
   } else {
     if (!hasMore.value || loadingMore.value) return;
     loadingMore.value = true;
@@ -371,6 +409,137 @@ async function loadRecords(reset = false) {
     loading.value = false;
     loadingMore.value = false;
     refreshing.value = false;
+  }
+}
+
+async function loadRangeRecordCount() {
+  const requestId = ++rangeCountRequestId;
+  rangeRecordCount.value = null;
+  if (!babyId.value) return;
+
+  const selectedTypesSnapshot = new Set(selectedTypes.value);
+  const singleType = selectedTypesSnapshot.size === 1 ? [...selectedTypesSnapshot][0] : undefined;
+  const excludeToday = shouldExcludeTodayFromRange();
+  const today = shanghaiTodayValue();
+  let count = 0;
+  let cursor: string | undefined;
+  try {
+    do {
+      const page = await apiListRecords(babyId.value, {
+        limit: 100,
+        cursor,
+        phase: selectedPhase.value === "all" ? undefined : selectedPhase.value,
+        record_type: singleType,
+        from: fromDate.value || undefined,
+        to: toDate.value || undefined,
+      });
+      if (requestId !== rangeCountRequestId) return;
+      const items = page.items ?? [];
+      count += items.filter((item) => {
+        const typeMatches = selectedTypesSnapshot.size <= 1 || selectedTypesSnapshot.has(item.record_type);
+        const dayMatches = !excludeToday || today === null || recordDayValue(item.occurred_at) !== today;
+        return typeMatches && dayMatches;
+      }).length;
+      cursor = page.next_cursor || undefined;
+    } while (cursor);
+    if (requestId === rangeCountRequestId) rangeRecordCount.value = count;
+  } catch (error) {
+    if (requestId === rangeCountRequestId) console.error(error);
+  }
+}
+
+function dateValue(ymd: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!match) return null;
+  const [, year, month, day] = match;
+  return Date.UTC(Number(year), Number(month) - 1, Number(day));
+}
+
+function recordDayValue(value: string): number | null {
+  const parts = shanghaiParts(value);
+  return parts ? Date.UTC(parts.y, parts.m - 1, parts.d) : null;
+}
+
+function shanghaiTodayValue(): number | null {
+  const parts = shanghaiParts(Date.now());
+  return parts ? Date.UTC(parts.y, parts.m - 1, parts.d) : null;
+}
+
+function shouldExcludeTodayFromRange(): boolean {
+  const today = shanghaiTodayValue();
+  if (today === null) return false;
+  const start = fromDate.value ? dateValue(fromDate.value) : null;
+  const end = toDate.value ? dateValue(toDate.value) : today;
+  if (start === today && end === today) return false;
+  return end !== null && end >= today && (start === null || start < today);
+}
+
+function shouldShowRangeStats(recordType: "feeding" | "diaper") {
+  return selectedPhase.value !== "prenatal" &&
+    (selectedTypes.value.size === 0 || selectedTypes.value.has(recordType));
+}
+
+async function loadFeedingRangeStats() {
+  const requestId = ++feedingStatsRequestId;
+  feedingRangeStats.value = null;
+  if (!babyId.value || !shouldShowRangeStats("feeding")) return;
+  feedingRangeStats.value = await loadRecordRangeStats("feeding", "amount_ml", () => requestId === feedingStatsRequestId);
+}
+
+async function loadDiaperRangeStats() {
+  const requestId = ++diaperStatsRequestId;
+  diaperRangeStats.value = null;
+  if (!babyId.value || !shouldShowRangeStats("diaper")) return;
+  diaperRangeStats.value = await loadRecordRangeStats("diaper", "times", () => requestId === diaperStatsRequestId);
+}
+
+async function loadRecordRangeStats(
+  recordType: "feeding" | "diaper",
+  amountKey: "amount_ml" | "times",
+  isCurrent: () => boolean
+) {
+  try {
+    const recordsInRange: RecordItem[] = [];
+    const excludeToday = shouldExcludeTodayFromRange();
+    const today = shanghaiTodayValue();
+    let cursor: string | undefined;
+    do {
+      const page = await apiListRecords(babyId.value, {
+        limit: 100,
+        cursor,
+        phase: "postnatal",
+        record_type: recordType,
+        from: fromDate.value || undefined,
+        to: toDate.value || undefined,
+      });
+      if (!isCurrent()) return null;
+      recordsInRange.push(...(page.items ?? []));
+      cursor = page.next_cursor || undefined;
+    } while (cursor);
+
+    const completedDayRecords = excludeToday && today !== null
+      ? recordsInRange.filter((record) => recordDayValue(record.occurred_at) !== today)
+      : recordsInRange;
+    const amounts = completedDayRecords
+      .map((record) => Number(record.payload?.[amountKey]))
+      .filter((amount) => Number.isFinite(amount) && amount > 0);
+    if (!amounts.length) return null;
+
+    const recordDays = completedDayRecords
+      .map((record) => recordDayValue(record.occurred_at))
+      .filter((day): day is number => day !== null);
+    if (!recordDays.length) return null;
+    const start = fromDate.value ? dateValue(fromDate.value) : Math.min(...recordDays);
+    let end = toDate.value ? dateValue(toDate.value) : Math.max(...recordDays);
+    if (end !== null && excludeToday && today !== null) end = Math.min(end, today - 86_400_000);
+    if (start === null || end === null || end < start) return null;
+
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    const days = Math.floor((end - start) / 86_400_000) + 1;
+    return { average: Math.round(total / days), total };
+  } catch (error) {
+    if (isCurrent()) console.error(error);
+    return null;
   }
 }
 
@@ -536,8 +705,55 @@ function openRecord(id: number) {
   font-size: 25rpx;
 }
 
+.range-summary {
+  margin: $cj-gap-md 0 $cj-gap-sm;
+  padding: 20rpx 24rpx;
+  background: $cj-surface;
+  border: 1rpx solid $cj-border-faint;
+  border-radius: $cj-radius-lg;
+  box-shadow: $cj-shadow-card;
+}
+
+.range-summary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+
+.range-summary-title {
+  font-size: 22rpx;
+  color: $cj-text-muted;
+}
+
+.range-summary-count {
+  font-size: 24rpx;
+  font-weight: $cj-fw-title;
+  color: $cj-primary-dark;
+}
+
+.range-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6rpx 24rpx;
+  font-size: 22rpx;
+  color: $cj-text-secondary;
+
+  & + & {
+    margin-top: 6rpx;
+  }
+}
+
+.range-summary-label {
+  flex-shrink: 0;
+  width: 72rpx;
+  color: $cj-text-muted;
+}
+
 .group-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 10rpx;
   padding: $cj-gap-md 0 $cj-gap-sm;
@@ -548,11 +764,6 @@ function openRecord(id: number) {
   font-weight: $cj-fw-display;
   color: $cj-ink;
   letter-spacing: 0.3rpx;
-}
-
-.group-count {
-  font-size: 21rpx;
-  color: $cj-text-muted;
 }
 
 .record-row {
