@@ -1,5 +1,5 @@
 <template>
-  <view v-if="visible" class="sheet-mask" @tap.self="onClose">
+  <view v-if="visible" class="sheet-mask" @tap="onClose">
     <view class="sheet" :style="sheetLiftStyle" @tap.stop>
       <view class="sheet-header">
         <text class="sheet-title">{{ template.label }}</text>
