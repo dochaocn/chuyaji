@@ -4,7 +4,7 @@
       <view class="wb-info">
         <view class="wb-name-line">
           <text :class="['wb-name', !name && 'wb-name--solo']" @click="onNameTap">{{ name || stageTitle }}</text>
-          <text v-if="canSwitch" class="wb-switch" @click="onNameTap">切换 ▾</text>
+          <text v-if="showBabyMenu" class="wb-switch" @click="onNameTap">▾</text>
           <text v-if="badgeLabel" :class="['wb-badge', badgeClass]">{{ badgeLabel }}</text>
           <text v-if="showFamilyFeatures && identityLabel" class="wb-ident">· {{ identityLabel }}</text>
           <text v-else-if="showFamilyFeatures" class="wb-ident wb-ident--empty" @click="$emit('identity')">设置身份 ›</text>
@@ -43,12 +43,12 @@ const props = withDefaults(
     stageTitle: string;
     profileLabel: string;
     profileIcon?: string;
-    canSwitch?: boolean;
+    showBabyMenu?: boolean;
   }>(),
   {
     workspaceLabel: "",
     profileIcon: "📋",
-    canSwitch: false,
+    showBabyMenu: false,
   }
 );
 
@@ -69,7 +69,7 @@ const shortProfileLabel = computed(() => {
 });
 
 function onNameTap() {
-  if (props.canSwitch) emit("switch");
+  if (props.showBabyMenu) emit("switch");
 }
 </script>
 

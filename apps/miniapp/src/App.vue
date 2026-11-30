@@ -44,11 +44,15 @@ onLaunch(async (options) => {
   const token = extractInviteToken(options as any);
   if (token) session.setPendingInvite(token);
   if (!auth.token) {
+    // #ifdef APP-PLUS
+    uni.reLaunch({ url: "/pages/auth/app-login" });
+    return;
+    // #endif
     await auth.ensureWeChatSession();
   }
-  if (token && auth.token) {
+  if (import.meta.env.DEV && token && auth.token) {
     navigateToJoinIfPossible(token);
-  } else {
+  } else if (import.meta.env.DEV) {
     await handlePendingInvite();
   }
 });
@@ -58,7 +62,7 @@ onShow((options) => {
   const session = useSessionStore();
   session.load();
   const token = extractInviteToken(options as any);
-  if (!token) return;
+  if (!import.meta.env.DEV || !token) return;
   session.setPendingInvite(token);
   navigateToJoinIfPossible(token);
 });

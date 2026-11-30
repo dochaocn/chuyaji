@@ -7,7 +7,7 @@ import { clearWeChatLoginCodeCache, getWeChatLoginCode } from "@/utils/wechatLog
 interface LoginResp {
   token: string;
   expires_in: number;
-  user: { id: number; nickname: string; avatar_url: string };
+  user: { id: number; nickname: string; avatar_url: string; username?: string };
 }
 
 let ensureWeChatSessionPromise: Promise<void> | null = null;
@@ -71,6 +71,34 @@ export const useAuthStore = defineStore("auth", {
       useSessionStore().clearFamilyCache();
       return data;
     },
+    async loginWithAppPassword(username: string, password: string) {
+      const data = await request<LoginResp>({
+        path: "/api/v1/auth/app/login",
+        method: "POST",
+        data: { username, password },
+        token: "",
+      });
+      this.setToken(data.token);
+      this.setUserId(data.user.id);
+      this.sessionBooting = false;
+      this.sessionBootError = "";
+      useSessionStore().clearFamilyCache();
+      return data;
+    },
+    async registerAppAccount(username: string, password: string) {
+      const data = await request<LoginResp>({
+        path: "/api/v1/auth/app/register",
+        method: "POST",
+        data: { username, password },
+        token: "",
+      });
+      this.setToken(data.token);
+      this.setUserId(data.user.id);
+      this.sessionBooting = false;
+      this.sessionBootError = "";
+      useSessionStore().clearFamilyCache();
+      return data;
+    },
     /**
      * 启动时完成小程序与后端的就绪流程（uni.login + 后端接口）。多入口并发共用同一 Promise。
      */
@@ -81,6 +109,11 @@ export const useAuthStore = defineStore("auth", {
         await this.ensureUserId();
         return;
       }
+      // #ifdef APP-PLUS
+      this.sessionBooting = false;
+      this.sessionBootError = "";
+      return;
+      // #endif
       if (ensureWeChatSessionPromise) {
         await ensureWeChatSessionPromise;
         return;

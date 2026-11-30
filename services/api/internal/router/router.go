@@ -38,6 +38,8 @@ func New(h *handler.Handler, cfg *config.Config) *gin.Engine {
 
 	v1 := r.Group("/api/v1")
 	v1.POST("/auth/wechat", maxBody(1<<20), h.AuthWechat)
+	v1.POST("/auth/app/register", maxBody(1<<20), h.AuthAppRegister)
+	v1.POST("/auth/app/login", maxBody(1<<20), h.AuthAppLogin)
 
 	authed := v1.Group("")
 	authed.Use(middleware.JWT(cfg.JWTSecret))

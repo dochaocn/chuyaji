@@ -13,12 +13,14 @@ const (
 )
 
 type User struct {
-	ID        uint64 `gorm:"primaryKey"`
-	OpenID    string `gorm:"uniqueIndex;size:64;not null"`
-	Nickname  string `gorm:"size:64"`
-	AvatarURL string `gorm:"size:512"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           uint64  `gorm:"primaryKey"`
+	OpenID       *string `gorm:"uniqueIndex;size:64"`
+	Username     *string `gorm:"uniqueIndex;size:32"`
+	PasswordHash *string `gorm:"size:256"`
+	Nickname     string  `gorm:"size:64"`
+	AvatarURL    string  `gorm:"size:512"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type Family struct {

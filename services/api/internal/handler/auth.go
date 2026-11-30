@@ -55,7 +55,7 @@ func (h *Handler) AuthWechat(c *gin.Context) {
 	var u model.User
 	err := h.DB.Where("open_id = ?", openID).First(&u).Error
 	if err != nil {
-		u = model.User{OpenID: openID}
+		u = model.User{OpenID: &openID}
 		if err := h.DB.Create(&u).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "create user"})
 			return

@@ -29,7 +29,7 @@
         :stage-title="stageTitle"
         :profile-label="dashboard?.profile ? (session.canWrite ? '编辑档案' : '查看档案') : '创建档案'"
         profile-icon="👶"
-        :can-switch="babies.length > 1"
+        :show-baby-menu="babies.length > 0"
         @profile="goProfileEdit"
         @family="goFamily"
         @identity="goFamily"
@@ -453,11 +453,18 @@ async function loadDashboard() {
 }
 
 function onSwitchBaby() {
-  if (babies.value.length <= 1) return;
-  const itemList = babies.value.map((b) => (b.id === session.babyId ? `${b.nickname}（当前）` : b.nickname));
+  if (!babies.value.length) return;
+  const itemList = [
+    ...babies.value.map((b) => (b.id === session.babyId ? `${b.nickname}（当前）` : b.nickname)),
+    "＋ 添加宝宝",
+  ];
   uni.showActionSheet({
     itemList,
     success: (res) => {
+      if (res.tapIndex === babies.value.length) {
+        uni.navigateTo({ url: "/pages/baby/profile-edit?create=1" });
+        return;
+      }
       const picked = babies.value[res.tapIndex];
       if (!picked || picked.id === session.babyId) return;
       session.setBaby(picked.id);
@@ -520,6 +527,7 @@ function goPrivacy() {
 }
 
 function goFamily() {
+  if (!import.meta.env.DEV) return;
   uni.navigateTo({ url: "/pages/family/index" });
 }
 

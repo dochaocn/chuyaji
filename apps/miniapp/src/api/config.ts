@@ -15,6 +15,9 @@ export function isDevWechatLogin(): boolean {
  */
 export function devToken(): string {
   if (!import.meta.env.DEV) return "";
+  // #ifdef APP-PLUS
+  return "";
+  // #endif
   const v = import.meta.env.VITE_CHUYAJI_DEV_TOKEN;
   return String(v || "").trim();
 }

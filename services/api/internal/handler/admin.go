@@ -57,7 +57,7 @@ func (h *Handler) AdminOverview(c *gin.Context) {
 	h.DB.Order("created_at DESC").Limit(5).Find(&recentUsers)
 	userOuts := make([]gin.H, 0, len(recentUsers))
 	for _, u := range recentUsers {
-		userOuts = append(userOuts, gin.H{"id": u.ID, "open_id": u.OpenID, "nickname": u.Nickname, "avatar_url": u.AvatarURL})
+		userOuts = append(userOuts, gin.H{"id": u.ID, "open_id": openIDValue(u.OpenID), "nickname": u.Nickname, "avatar_url": u.AvatarURL})
 	}
 
 	var recentRecords []model.Record
@@ -119,7 +119,7 @@ func (h *Handler) AdminListUsers(c *gin.Context) {
 		h.DB.Model(&model.Baby{}).Where("user_id = ?", u.ID).Count(&bc)
 		h.DB.Model(&model.Mother{}).Where("user_id = ?", u.ID).Count(&mc)
 		items = append(items, adminUserItem{
-			ID: u.ID, OpenID: u.OpenID, Nickname: u.Nickname, AvatarURL: u.AvatarURL,
+			ID: u.ID, OpenID: openIDValue(u.OpenID), Nickname: u.Nickname, AvatarURL: u.AvatarURL,
 			BabyCount: bc, MotherCount: mc, CreatedAt: u.CreatedAt,
 		})
 	}
@@ -184,7 +184,7 @@ func (h *Handler) AdminGetUser(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"user":     gin.H{"id": u.ID, "open_id": u.OpenID, "nickname": u.Nickname, "avatar_url": u.AvatarURL, "created_at": u.CreatedAt},
+		"user":     gin.H{"id": u.ID, "open_id": openIDValue(u.OpenID), "nickname": u.Nickname, "avatar_url": u.AvatarURL, "created_at": u.CreatedAt},
 		"babies":   babyOuts,
 		"mothers":  motherOuts,
 		"families": membersOut,

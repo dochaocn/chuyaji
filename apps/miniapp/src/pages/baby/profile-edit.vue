@@ -102,7 +102,7 @@ const note = ref("");
 
 onLoad((query: Record<string, string | undefined>) => {
   session.load();
-  babyId.value = Number(query.id || session.babyId || 0);
+  babyId.value = query.create === "1" ? 0 : Number(query.id || session.babyId || 0);
   if (babyId.value) {
     loadExisting();
   }

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev:mp-weixin": "uni -p mp-weixin",
-    "build:mp-weixin": "uni build -p mp-weixin",
+    "build:mp-weixin": "node scripts/build-mp-weixin.js",
     "type-check": "vue-tsc --noEmit"
   },
   "dependencies": {

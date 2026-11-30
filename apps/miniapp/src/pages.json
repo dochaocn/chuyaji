@@ -1,6 +1,9 @@
 {
   "pages": [
     { "path": "pages/baby/home", "style": { "navigationBarTitleText": "" } },
+    // #ifdef APP-PLUS
+    { "path": "pages/auth/app-login", "style": { "navigationBarTitleText": "账号登录" } },
+    // #endif
     { "path": "pages/baby/profile-edit", "style": { "navigationBarTitleText": "宝宝档案" } },
     { "path": "pages/baby/record-edit", "style": { "navigationBarTitleText": "宝宝记录" } },
     { "path": "pages/baby/growth", "style": { "navigationBarTitleText": "生长趋势" } },

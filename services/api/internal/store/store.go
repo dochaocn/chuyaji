@@ -39,6 +39,9 @@ func Open(dbPath string) (*gorm.DB, error) {
 	); err != nil {
 		return nil, err
 	}
+	if err := migrateNullableOpenID(db); err != nil {
+		return nil, err
+	}
 	if err := migrateEnsureFamilies(db); err != nil {
 		return nil, err
 	}
@@ -46,6 +49,24 @@ func Open(dbPath string) (*gorm.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+func migrateNullableOpenID(db *gorm.DB) error {
+	columns, err := db.Migrator().ColumnTypes(&model.User{})
+	if err != nil {
+		return err
+	}
+	for _, column := range columns {
+		if column.Name() != "open_id" {
+			continue
+		}
+		nullable, known := column.Nullable()
+		if known && !nullable {
+			return db.Migrator().AlterColumn(&model.User{}, "OpenID")
+		}
+		return nil
+	}
+	return nil
 }
 
 func migrateEnsureFamilies(db *gorm.DB) error {
