@@ -113,7 +113,7 @@ func (h *Handler) ListRecords(c *gin.Context) {
 	}
 	cursor := c.Query("cursor")
 
-	q := h.DB.Where("baby_id = ?", babyID).Order("occurred_at DESC, id DESC")
+	q := h.DB.Where("baby_id = ? AND record_type <> ?", babyID, "sleep").Order("occurred_at DESC, id DESC")
 	if phase := c.Query("phase"); phase != "" {
 		if phase != "prenatal" && phase != "postnatal" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "bad phase"})
@@ -192,7 +192,7 @@ func (h *Handler) LatestRecord(c *gin.Context) {
 		return
 	}
 	recordType := strings.TrimSpace(c.Query("record_type"))
-	if recordType == "" {
+	if recordType == "" || recordType == "sleep" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "bad record_type"})
 		return
 	}
@@ -243,6 +243,10 @@ func (h *Handler) CreateRecord(c *gin.Context) {
 	var req createRecordReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid json"})
+		return
+	}
+	if req.RecordType == "sleep" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "bad record_type"})
 		return
 	}
 	payload := datatypes.JSON([]byte(`{}`))
@@ -298,6 +302,10 @@ func (h *Handler) GetRecord(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
+	if r.RecordType == "sleep" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
 	out := recordToOut(&r)
 	out = h.attachRecordAttachments([]recordOut{out})[0]
 	c.JSON(http.StatusOK, out)
@@ -334,6 +342,10 @@ func (h *Handler) PatchRecord(c *gin.Context) {
 	var req patchRecordReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid json"})
+		return
+	}
+	if req.RecordType != nil && *req.RecordType == "sleep" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "bad record_type"})
 		return
 	}
 	var r model.Record

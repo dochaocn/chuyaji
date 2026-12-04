@@ -1,5 +1,93 @@
 <template>
-  <view class="page">
+  <view v-if="!ready" class="page" />
+  <view v-else-if="simpleMode" class="page simple">
+    <text class="simple-title">{{ pageTitle }}</text>
+    <view v-if="feedingHint" class="count-hint">
+      <text class="count-hint-text">{{ feedingHint }}</text>
+    </view>
+
+    <view class="field">
+      <text class="lab">发生日期</text>
+      <picker mode="date" :value="occurredAt" @change="onOccurredAtChange">
+        <view :class="['picker-input', !occurredAt && 'is-placeholder']">{{ occurredAt || "请选择日期" }}</view>
+      </picker>
+    </view>
+    <view class="field">
+      <text class="lab">发生时间</text>
+      <picker mode="time" :value="occurredTime" @change="onOccurredTimeChange">
+        <view class="picker-input">{{ occurredTime || "请选择时间" }}</view>
+      </picker>
+    </view>
+
+    <view v-for="field in visibleFields" :key="field.key" class="field">
+      <text class="lab">
+        {{ field.label }}<text v-if="field.unit" class="unit-text">（{{ field.unit }}）</text><text v-if="isOptionalField(field)" class="opt-tag">选填</text>
+      </text>
+      <template v-if="field.type === 'select'">
+        <view class="chip-row">
+          <view
+            v-for="opt in field.options || []"
+            :key="opt.value"
+            :class="['chip', extras[field.key] === opt.value && 'chip--on']"
+            @click="extras[field.key] = opt.value"
+          >
+            {{ opt.label }}
+          </view>
+        </view>
+      </template>
+      <template v-else-if="field.type === 'date'">
+        <picker mode="date" :value="extras[field.key] || ''" @change="(e) => extras[field.key] = e.detail.value">
+          <view :class="['picker-input', !extras[field.key] && 'is-placeholder']">{{ extras[field.key] || "请选择日期" }}</view>
+        </picker>
+      </template>
+      <template v-else>
+        <view v-if="quickValuesFor(field).length" class="chip-row">
+          <view
+            v-for="v in quickValuesFor(field)"
+            :key="v"
+            :class="['chip', extras[field.key] === String(v) && 'chip--on']"
+            @click="extras[field.key] = String(v)"
+          >
+            {{ v }}
+          </view>
+        </view>
+        <input
+          v-model="extras[field.key]"
+          class="input"
+          :type="field.type === 'number' ? 'digit' : 'text'"
+          :placeholder="field.placeholder || ''"
+          confirm-type="done"
+        />
+      </template>
+    </view>
+
+    <view class="field">
+      <text class="lab">图片<text class="opt-tag">选填</text></text>
+      <view class="quick-photos">
+        <view v-for="(item, idx) in displayPhotos" :key="item.key" class="quick-photo">
+          <image class="quick-photo-img" :src="item.src" mode="aspectFill" @click="previewPhoto(idx)" />
+          <view class="quick-photo-remove" @click.stop="removePhoto(item)">
+            <text class="quick-photo-remove-x">×</text>
+          </view>
+        </view>
+        <view class="quick-photo-add" @click="pickImages('camera')"><text class="quick-photo-add-text">拍照</text></view>
+        <view class="quick-photo-add" @click="pickImages('album')"><text class="quick-photo-add-text">相册</text></view>
+      </view>
+    </view>
+
+    <view class="field">
+      <text class="lab">备注<text class="opt-tag">选填</text></text>
+      <input v-model="note" class="input" placeholder="补充一句话" confirm-type="done" />
+    </view>
+
+    <view v-if="session.canWrite" class="simple-actions">
+      <button class="main-btn" :loading="loading" @click="save">保存</button>
+      <button v-if="recordId" class="delete-link" :loading="deleting" @click="onDelete">删除这条记录</button>
+    </view>
+    <view v-else class="readonly-tip"><text>当前为只读成员，无法保存记录。</text></view>
+  </view>
+
+  <view v-else class="page">
     <view class="head">
       <text class="head-title">{{ pageTitle }}</text>
       <text v-if="currentTemplate?.mode === 'standard' && currentTemplate?.summaryPlaceholder" class="head-desc">
@@ -7,7 +95,6 @@
       </text>
     </view>
 
-    
     <view v-if="!recordId" class="section">
       <text class="section-label">阶段与类型</text>
       <view class="phase-type-stack">
@@ -51,20 +138,7 @@
           {{ field.label }}<text v-if="field.unit" class="unit-text">（{{ field.unit }}）</text><text v-if="isOptionalField(field)" class="opt-tag">选填</text>
         </text>
 
-        <template v-if="field.type === 'duration'">
-          <view class="duration-row">
-            <view class="duration-box">
-              <input v-model="extras[durationKey(field.key, 'h')]" class="duration-field" type="number" placeholder="0" />
-              <text class="duration-unit">h</text>
-            </view>
-            <view class="duration-box">
-              <input v-model="extras[durationKey(field.key, 'm')]" class="duration-field" type="number" placeholder="0" />
-              <text class="duration-unit">m</text>
-            </view>
-          </view>
-        </template>
-
-        <template v-else-if="field.type === 'select'">
+        <template v-if="field.type === 'select'">
           <view class="chip-row">
             <view
               v-for="opt in field.options || []"
@@ -153,7 +227,7 @@
 import { onLoad } from "@dcloudio/uni-app";
 import { computed, reactive, ref, watch } from "vue";
 import {
-  apiCreateRecord, apiDeleteAttachment, apiDeleteRecord, apiGetRecord, apiLatestRecord, apiListAttachments, apiPatchRecord,
+  apiBabyDashboard, apiCreateRecord, apiDeleteAttachment, apiDeleteRecord, apiGetRecord, apiLatestRecord, apiListAttachments, apiPatchRecord,
   type AttachmentItem,
 } from "@/api/chuyaji";
 import { uploadRecordAttachment } from "@/api/upload";
@@ -165,6 +239,9 @@ import { shanghaiParts, shanghaiWallClockToISO } from "@/utils/datetime";
 
 const session = useSessionStore();
 
+/** 成长期日常记录：同一张表单，不选阶段和类型 */
+const SIMPLE_RECORD_TYPES = new Set(["feeding", "diaper", "growth", "development", "illness"]);
+
 const babyId = ref(0);
 const recordId = ref(0);
 const phase = ref<"prenatal" | "postnatal">("prenatal");
@@ -173,6 +250,8 @@ const occurredAt = ref("");
 const occurredTime = ref("");
 const summary = ref("");
 const loading = ref(false);
+const ready = ref(false);
+const feedingTodayCount = ref(0);
 const deleting = ref(false);
 const note = ref("");
 const extras = reactive<Record<string, string>>({});
@@ -219,6 +298,11 @@ const currentTemplate = computed<RecordTemplate | undefined>(() =>
 );
 
 const pageTitle = computed(() => currentTemplate.value?.label || "宝宝记录");
+const simpleMode = computed(() => phase.value === "postnatal" && SIMPLE_RECORD_TYPES.has(recordType.value));
+const feedingHint = computed(() => {
+  if (!simpleMode.value || recordType.value !== "feeding" || recordId.value) return "";
+  return `今日第 ${feedingTodayCount.value + 1} 次喂养`;
+});
 
 const recommendedFields = computed(() => currentTemplate.value?.recommendedFields ?? []);
 const optionalFields = computed(() => currentTemplate.value?.optionalFields ?? []);
@@ -292,9 +376,18 @@ onLoad(async (query: Record<string, string | undefined>) => {
   }
   if (recordId.value) {
     await loadExisting();
-    return;
+  } else {
+    await loadPreset(query.prefill);
+    if (recordType.value === "feeding" && babyId.value) {
+      try {
+        const data = await apiBabyDashboard(babyId.value, 1, 1);
+        feedingTodayCount.value = data.daily_summary?.feeding?.count ?? 0;
+      } catch (error) {
+        console.error(error);
+      }
+    }
   }
-  await loadPreset(query.prefill);
+  ready.value = true;
 });
 
 function onPhase(event: { detail: { value: string } }) {
@@ -336,7 +429,6 @@ async function loadExisting() {
       if (key === "note") continue;
       if (val != null && val !== "") extras[key] = String(val);
     }
-    splitDurationFields();
     pendingPaths.value = [];
     const att = await apiListAttachments(recordId.value);
     serverAttachments.value = att.items || [];
@@ -368,37 +460,11 @@ async function loadPreset(prefill?: string) {
     if (key === "note") continue;
     if (val != null && val !== "") extras[key] = String(val);
   }
-  splitDurationFields();
   if (currentTemplate.value?.mode === "standard") {
     summary.value = preset.summary || "";
   }
   pendingPaths.value = [];
   serverAttachments.value = [];
-}
-
-function durationKey(key: string, part: "h" | "m"): string {
-  return `${key}__${part}`;
-}
-
-/** 把 duration 字段的 时/分 输入合并成分钟数写回 extras[field.key] */
-function syncDurationFields() {
-  for (const field of [...recommendedFields.value, ...optionalFields.value]) {
-    if (field.type !== "duration") continue;
-    const h = Number(extras[durationKey(field.key, "h")] || 0);
-    const m = Number(extras[durationKey(field.key, "m")] || 0);
-    const total = Math.max(0, Math.round((Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0)));
-    extras[field.key] = total > 0 ? String(total) : "";
-  }
-}
-
-function splitDurationFields() {
-  for (const field of [...recommendedFields.value, ...optionalFields.value]) {
-    if (field.type !== "duration") continue;
-    const total = Number(extras[field.key] || 0);
-    extras[field.key] = "";
-    extras[durationKey(field.key, "h")] = total >= 60 ? String(Math.floor(total / 60)) : "";
-    extras[durationKey(field.key, "m")] = total % 60 > 0 ? String(total % 60) : "";
-  }
 }
 
 function buildPayload(): Record<string, unknown> {
@@ -408,7 +474,7 @@ function buildPayload(): Record<string, unknown> {
     const raw = extras[field.key]?.trim();
     if (!raw) continue;
     const maybeNumber = Number(raw);
-    const wantsNumber = field.type === "number" || field.type === "duration";
+    const wantsNumber = field.type === "number";
     base[field.key] = wantsNumber && Number.isFinite(maybeNumber) ? maybeNumber : raw;
   }
   const noteText = note.value.trim();
@@ -417,7 +483,7 @@ function buildPayload(): Record<string, unknown> {
 }
 
 function buildSummary(payload: Record<string, unknown>): string {
-  // 日常类型（喂养/睡眠/排便）摘要必须按字段重算，否则改了奶量摘要还是旧的
+  // 日常类型（喂养/排便）摘要必须按字段重算，否则改了奶量摘要还是旧的
   if (currentTemplate.value?.autoSummary) return currentTemplate.value.autoSummary(payload);
   if (summary.value.trim()) return summary.value.trim();
   return currentTemplate.value?.label + "已记录";
@@ -498,8 +564,7 @@ async function save() {
   if (!occurredAt.value.trim()) { uni.showToast({ title: "请选择发生日期", icon: "none" }); return; }
   loading.value = true;
   try {
-    syncDurationFields();
-    // 只提交当前模板里的字段，模板已下线的字段（如喂养时长）不再带回 payload
+    // 只提交当前模板里的字段，模板已下线的字段不再带回 payload
     const payload = buildPayload();
     const finalSummary = buildSummary(payload);
     const time = occurredTime.value || "00:00";
@@ -592,11 +657,6 @@ async function save() {
 
 .section-hint { display: block; margin-top: 8rpx; font-size: 21rpx; color: $cj-text-muted; line-height: 1.5; }
 
-.duration-row { display: flex; gap: 16rpx; }
-.duration-box { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8rpx; background: $cj-surface-2; border: 1rpx solid $cj-border-faint; border-radius: $cj-radius-md; padding: 0 20rpx; height: 108rpx; box-sizing: border-box; }
-.duration-field { flex: 1; min-width: 0; font-size: 32rpx; text-align: center; background: transparent; border: none; }
-.duration-unit { flex-shrink: 0; font-size: 26rpx; color: $cj-text-secondary; }
-
 .chip-row { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 12rpx; }
 .chip { padding: 12rpx 26rpx; font-size: 24rpx; color: $cj-text; background: $cj-surface-2; border: 1rpx solid $cj-border-faint; border-radius: $cj-radius-pill; }
 .chip--on { color: $cj-primary-dark; border-color: $cj-primary; background: rgba(201, 107, 92, 0.1); font-weight: 500; }
@@ -643,4 +703,107 @@ async function save() {
 .main-btn, .ghost-btn { border-radius: $cj-radius-pill !important; }
 .main-btn { margin-top: $cj-gap-sm; background: linear-gradient(160deg, $cj-primary-gradient-top 0%, $cj-primary-dark 100%) !important; color: #fffefb !important; border: none !important; box-shadow: $cj-shadow-soft; }
 .ghost-btn { background: $cj-surface !important; color: $cj-text !important; border: 1rpx solid $cj-border-faint !important; }
+
+.simple-title {
+  display: block;
+  margin-bottom: $cj-gap-lg;
+  font-size: 40rpx;
+  font-weight: $cj-fw-display;
+  color: $cj-ink;
+}
+
+.count-hint {
+  margin-bottom: $cj-gap-md;
+  padding: 16rpx 22rpx;
+  background: $cj-surface-2;
+  border: 1rpx solid $cj-border-faint;
+  border-radius: $cj-radius-md;
+}
+
+.count-hint-text {
+  font-size: 24rpx;
+  color: $cj-primary-dark;
+  font-weight: 500;
+}
+
+.quick-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.quick-photo {
+  position: relative;
+  width: 132rpx;
+  height: 132rpx;
+}
+
+.quick-photo-img {
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 14rpx;
+  background: $cj-surface-2;
+}
+
+.quick-photo-remove {
+  position: absolute;
+  top: 4rpx;
+  right: 4rpx;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quick-photo-remove-x {
+  color: #fff;
+  font-size: 24rpx;
+  line-height: 1;
+}
+
+.quick-photo-add {
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 14rpx;
+  border: 1rpx dashed $cj-border-light;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $cj-surface;
+}
+
+.quick-photo-add-text {
+  font-size: 22rpx;
+  color: $cj-text-secondary;
+}
+
+.simple-actions {
+  margin-top: $cj-gap-lg;
+}
+
+.simple-actions .main-btn {
+  margin-top: 0;
+}
+
+.delete-link {
+  margin-top: 20rpx;
+  background: transparent !important;
+  color: $cj-danger-text !important;
+  border: none !important;
+  font-size: 26rpx;
+}
+
+.delete-link::after {
+  border: none;
+}
+
+.readonly-tip {
+  margin-top: $cj-gap-md;
+  font-size: 24rpx;
+  color: $cj-text-muted;
+  text-align: center;
+}
 </style>

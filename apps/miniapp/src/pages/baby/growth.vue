@@ -9,7 +9,6 @@
     <view class="panel">
       <view class="panel-head">
         <text class="panel-title">近况</text>
-        <text class="panel-link" v-if="babyId" @click="goNewGrowth">记一次生长</text>
       </view>
       <view class="snap-grid">
         <view class="snap-card">
@@ -31,18 +30,16 @@
 
     <GrowthChart :series="series" :reference="reference" :ref-label="refLabel" @open-record="openRecord" />
 
-    <view class="note-card">
-      <text class="note-label">说明</text>
-      <text class="note-body">{{ hintText }}</text>
+    <view class="action-row">
+      <button class="action-btn action-btn--ghost" @click="goNewGrowth">记一次生长</button>
+      <button class="action-btn action-btn--ghost" @click="goNewDevelopment">记一次发育</button>
     </view>
-
-    <button class="ghost-btn" @click="exportJson">导出生长记录 JSON</button>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onLoad } from "@dcloudio/uni-app";
+import { onLoad, onShow } from "@dcloudio/uni-app";
 import GrowthChart from "@/components/GrowthChart.vue";
 import {
   apiBabyDashboard,
@@ -52,31 +49,25 @@ import {
   type GrowthSeriesPoint,
   type RecordItem,
 } from "@/api/chuyaji";
-import { copyToClipboard, exportAllRecordsJson } from "@/utils/export";
 import { shanghaiMonthKey } from "@/utils/datetime";
+import { formatFieldValueForDisplay, templateForType } from "@/utils/recordTypes";
 import { useSessionStore } from "@/store/session";
 
 const session = useSessionStore();
 const babyId = ref(0);
-const hint = ref("");
 const series = ref<Record<GrowthMetricKey, GrowthSeriesPoint[]>>({
   weight: [],
   height: [],
-  head: [],
 });
 const reference = ref<Record<GrowthMetricKey, GrowthRefPoint[]>>({
   weight: [],
   height: [],
-  head: [],
 });
 
 const latestWeightG = ref<number | null>(null);
 const latestWeightAt = ref<string>("");
 const latestRecords = ref<RecordItem[]>([]);
 
-const hintText = computed(
-  () => hint.value || "参考曲线为 WHO 2006 近似百分位带（P3/P50/P97），仅供对照，不替代医生评估。"
-);
 const refLabel = "当前叠加 WHO 2006 参考曲线（P3 / P50 / P97）。";
 
 const latestWeightLabel = computed(() => {
@@ -98,13 +89,19 @@ const monthlyCount = computed(() => {
 const latestMilestone = computed(() => {
   const hit = latestRecords.value.find((r) => r.record_type === "development");
   if (!hit) return "";
-  return String((hit.payload as Record<string, unknown>)?.milestone || hit.summary || "").trim();
+  const payload = (hit.payload || {}) as Record<string, unknown>;
+  const field = templateForType("postnatal", "development")?.recommendedFields.find((item) => item.key === "milestone");
+  const label = field ? formatFieldValueForDisplay(field, payload) : "";
+  return (label || String(hit.summary || "")).trim();
 });
 
-onLoad(async (query: Record<string, string | undefined>) => {
+onLoad((query: Record<string, string | undefined>) => {
   session.load();
   babyId.value = Number(query.baby_id || session.babyId || 0);
-  await Promise.all([load(), loadSnapshot()]);
+});
+
+onShow(() => {
+  void Promise.all([load(), loadSnapshot()]);
 });
 
 async function load() {
@@ -112,8 +109,7 @@ async function load() {
   try {
     const data = await apiGrowthSeries(babyId.value);
     series.value = data.series;
-    reference.value = data.reference || { weight: [], height: [], head: [] };
-    hint.value = data.hint || "";
+    reference.value = data.reference || { weight: [], height: [] };
   } catch (error) {
     console.error(error);
     uni.showToast({ title: "加载失败", icon: "none" });
@@ -139,20 +135,15 @@ function goNewGrowth() {
   });
 }
 
-function openRecord(id: number) {
-  uni.navigateTo({ url: `/pages/baby/record-edit?id=${id}&baby_id=${babyId.value}` });
+function goNewDevelopment() {
+  if (!babyId.value) return;
+  uni.navigateTo({
+    url: `/pages/baby/record-edit?baby_id=${babyId.value}&phase=postnatal&type=development`,
+  });
 }
 
-async function exportJson() {
-  if (!babyId.value) return;
-  try {
-    const text = await exportAllRecordsJson(babyId.value);
-    await copyToClipboard(text);
-    uni.showToast({ title: "已复制", icon: "none" });
-  } catch (error) {
-    console.error(error);
-    uni.showToast({ title: "导出失败", icon: "none" });
-  }
+function openRecord(id: number) {
+  uni.navigateTo({ url: `/pages/baby/record-edit?id=${id}&baby_id=${babyId.value}` });
 }
 </script>
 
@@ -205,11 +196,6 @@ async function exportJson() {
   color: $cj-ink;
 }
 
-.panel-link {
-  font-size: 24rpx;
-  color: $cj-primary;
-}
-
 .snap-grid {
   display: flex;
   gap: 14rpx;
@@ -249,35 +235,32 @@ async function exportJson() {
   color: $cj-text-secondary;
 }
 
-.note-card {
-  margin-bottom: $cj-gap-md;
-  padding: 28rpx;
-  background: $cj-surface;
-  border-radius: $cj-radius-xl;
-  border: 1rpx solid $cj-border-faint;
-  box-shadow: $cj-shadow-card;
-}
-
-.note-label {
-  display: block;
-  font-size: 21rpx;
-  color: $cj-text-muted;
-  margin-bottom: 8rpx;
-  font-weight: 500;
-}
-
-.note-body {
-  display: block;
-  font-size: 25rpx;
-  color: $cj-text-secondary;
-  line-height: 1.65;
-}
-
-.ghost-btn {
+.action-row {
+  display: flex;
+  gap: 16rpx;
   margin-top: $cj-gap-md;
-  border-radius: $cj-radius-pill !important;
-  background: $cj-surface !important;
-  color: $cj-text !important;
-  border: 1rpx solid $cj-border-faint !important;
+}
+
+.action-btn {
+  flex: 1;
+  margin: 0;
+  padding: 20rpx 0;
+  font-size: 28rpx;
+  line-height: 1.4;
+  color: #fffefb;
+  background: linear-gradient(160deg, $cj-primary-gradient-top 0%, $cj-primary-dark 100%);
+  border-radius: $cj-radius-pill;
+  box-shadow: $cj-shadow-soft;
+
+  &::after {
+    border: none;
+  }
+}
+
+.action-btn--ghost {
+  color: $cj-primary-dark;
+  background: $cj-surface;
+  border: 1rpx solid $cj-border;
+  box-shadow: none;
 }
 </style>

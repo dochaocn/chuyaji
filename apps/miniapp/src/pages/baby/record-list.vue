@@ -4,14 +4,6 @@
     
     <view class="filter-bar">
       <view class="date-row">
-        <view
-          v-for="option in quickDateOptions"
-          :key="option.value"
-          :class="['filter-chip', quickDateActive(option.value) && 'active']"
-          @click="selectQuickDate(option.value)"
-        >
-          <text class="filter-chip-text">{{ option.label }}</text>
-        </view>
         <view class="date-range-picker">
           <picker mode="date" :value="fromDate" @change="(e) => onDateChange('from', e.detail.value)">
             <view :class="['date-range-value', !fromDate && 'date-range-value--empty']">{{ fromDate || "开始日期" }}</view>
@@ -163,12 +155,8 @@ const selectedPhase = ref<PhaseChipValue>("all");
 const selectedTypes = ref<Set<string>>(new Set());
 const fromDate = ref("");
 const toDate = ref("");
-const quickDateOptions = [
-  { value: "today", label: "今日" },
-  { value: "yesterday", label: "昨日" },
-] as const;
 
-const hiddenTimelineTypeFilters = new Set(["development", "checkup", "vaccine", "sleep"]);
+const hiddenTimelineTypeFilters = new Set(["development", "checkup", "vaccine"]);
 
 const phaseFilterOptions = computed(() => {
   const opts = BABY_PHASE_FILTER_OPTIONS;
@@ -267,32 +255,6 @@ const emptyText = computed(() => {
   if (selectedPhase.value !== "all" || selectedTypes.value.size > 0 || fromDate.value || toDate.value) return "当前筛选下暂无记录。";
   return "还没有记录，回首页记一条吧。";
 });
-
-function dateInputValue(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function quickDateRange(value: "today" | "yesterday") {
-  const date = new Date();
-  if (value === "yesterday") date.setDate(date.getDate() - 1);
-  const day = dateInputValue(date);
-  return { from: day, to: day };
-}
-
-function quickDateActive(value: "today" | "yesterday") {
-  const range = quickDateRange(value);
-  return fromDate.value === range.from && toDate.value === range.to;
-}
-
-function selectQuickDate(value: "today" | "yesterday") {
-  const range = quickDateRange(value);
-  fromDate.value = range.from;
-  toDate.value = range.to;
-  void loadRecords(true);
-}
 
 async function primeDefaultFilters() {
   if (!babyId.value || filtersPrimed.value) return;

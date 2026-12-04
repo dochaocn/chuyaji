@@ -99,7 +99,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-export type GrowthMetricKey = "weight" | "height" | "head";
+export type GrowthMetricKey = "weight" | "height";
 
 export type GrowthPoint = {
   record_id: number;
@@ -129,7 +129,6 @@ const emit = defineEmits<{
 const metrics: { key: GrowthMetricKey; label: string; unit: string }[] = [
   { key: "weight", label: "体重", unit: "kg" },
   { key: "height", label: "身长", unit: "cm" },
-  { key: "head", label: "头围", unit: "cm" },
 ];
 
 const selectedMetric = ref<GrowthMetricKey>("weight");

@@ -47,6 +47,7 @@ func (h *Handler) BabyDashboard(c *gin.Context) {
 	if recordsLimit <= 0 || recordsLimit > 50 {
 		recordsLimit = 20
 	}
+	recordsDays, _ := strconv.Atoi(c.Query("records_days"))
 
 	stage := "prenatal"
 	if baby.BirthDate != nil {
@@ -54,9 +55,17 @@ func (h *Handler) BabyDashboard(c *gin.Context) {
 	}
 
 	// 首页时间线只返回与宝宝当前阶段一致的记录；历史另一阶段的数据去「查看全部」里看
+	q := h.DB.Where("baby_id = ? AND phase = ? AND record_type <> ?", baby.ID, stage, "sleep")
+	if recordsDays == 1 {
+		dayStart, dayEnd, _ := shanghaiDayBounds(time.Now())
+		q = whereInstantFrom(q, "occurred_at", dayStart)
+		q = whereInstantBefore(q, "occurred_at", dayEnd)
+		if recordsLimit < 100 {
+			recordsLimit = 100
+		}
+	}
 	var records []model.Record
-	if err := h.DB.Where("baby_id = ? AND phase = ?", baby.ID, stage).
-		Order("occurred_at DESC, id DESC").Limit(recordsLimit).Find(&records).Error; err != nil {
+	if err := q.Order("occurred_at DESC, id DESC").Limit(recordsLimit).Find(&records).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "query"})
 		return
 	}
@@ -79,7 +88,12 @@ func (h *Handler) BabyDashboard(c *gin.Context) {
 		}
 	}
 
-	dailySummary := h.buildBabyDailySummaryAt(baby.ID, time.Now())
+	now := time.Now()
+	dailySummary := h.buildBabyDailySummaryAt(baby.ID, now)
+	weekRhythm := []gin.H{}
+	if stage == "postnatal" {
+		weekRhythm = h.buildBabyWeekRhythm(baby.ID, now)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"profile":        babyToOut(&baby),
@@ -87,6 +101,7 @@ func (h *Handler) BabyDashboard(c *gin.Context) {
 		"latest_records": out,
 		"growth_summary": growthSummary,
 		"daily_summary":  dailySummary,
+		"week_rhythm":    weekRhythm,
 	})
 }
 
@@ -124,18 +139,16 @@ func payloadFloat(payload map[string]any, key string) float64 {
 func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 	dayStart, dayEnd, dateStr := shanghaiDayBounds(now)
 
-	var feedCount, sleepCount, diaperCount int
-	var feedML, feedDur, sleepDur, diaperTimes float64
-	// 最近一次（last_at）、当日最长单次睡眠、最后一条排便的性状
-	var feedLastAt, sleepLastAt, diaperLastAt time.Time
-	var sleepLongest float64
+	var feedCount, diaperCount int
+	var feedML, feedDur, diaperTimes float64
+	var feedLastAt, diaperLastAt time.Time
 	var diaperLastConsistency string
 	var diaperHasLast bool
 
 	var rows []model.Record
 	if err := h.DB.Where(
 		"baby_id = ? AND phase = ? AND record_type IN ? AND occurred_at >= ? AND occurred_at < ?",
-		babyID, "postnatal", []string{"feeding", "sleep", "diaper"}, dayStart, dayEnd,
+		babyID, "postnatal", []string{"feeding", "diaper"}, dayStart, dayEnd,
 	).Find(&rows).Error; err == nil {
 		for i := range rows {
 			var payload map[string]any
@@ -150,16 +163,6 @@ func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 				feedDur += payloadFloat(payload, "duration_min")
 				if rows[i].OccurredAt.After(feedLastAt) {
 					feedLastAt = rows[i].OccurredAt
-				}
-			case "sleep":
-				sleepCount++
-				dur := payloadFloat(payload, "duration_min")
-				sleepDur += dur
-				if dur > sleepLongest {
-					sleepLongest = dur
-				}
-				if rows[i].OccurredAt.After(sleepLastAt) {
-					sleepLastAt = rows[i].OccurredAt
 				}
 			case "diaper":
 				diaperCount++
@@ -189,12 +192,6 @@ func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 			"total_duration_min": int(feedDur + 0.5),
 			"last_at":            nullableTime(feedLastAt),
 		},
-		"sleep": gin.H{
-			"count":              sleepCount,
-			"total_duration_min": int(sleepDur + 0.5),
-			"longest_min":        int(sleepLongest + 0.5),
-			"last_at":            nullableTime(sleepLastAt),
-		},
 		"diaper": gin.H{
 			"count":            diaperCount,
 			"total_times":      int(diaperTimes + 0.5),
@@ -202,6 +199,66 @@ func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 			"last_at":          nullableTime(diaperLastAt),
 		},
 	}
+}
+
+// buildBabyWeekRhythm 返回含今天在内的 7 个上海日历日，从早到晚。
+// 奶量、排便次数与当日汇总同一口径；没有记录的日子为 0。
+func (h *Handler) buildBabyWeekRhythm(babyID uint64, now time.Time) []gin.H {
+	dayStart, dayEnd, _ := shanghaiDayBounds(now)
+	since := dayStart.AddDate(0, 0, -6)
+
+	type dayAcc struct {
+		feedML float64
+		diaper float64
+	}
+	order := make([]string, 7)
+	buckets := make(map[string]*dayAcc, 7)
+	for i := 0; i < 7; i++ {
+		key := since.AddDate(0, 0, i).Format("2006-01-02")
+		order[i] = key
+		buckets[key] = &dayAcc{}
+	}
+
+	var rows []model.Record
+	err := h.DB.Where(
+		"baby_id = ? AND phase = ? AND record_type IN ? AND occurred_at >= ? AND occurred_at < ?",
+		babyID, "postnatal", []string{"feeding", "diaper"}, since, dayEnd,
+	).Find(&rows).Error
+	if err == nil {
+		loc := shanghaiLocation()
+		for i := range rows {
+			bucket := buckets[rows[i].OccurredAt.In(loc).Format("2006-01-02")]
+			if bucket == nil {
+				continue
+			}
+			var payload map[string]any
+			_ = json.Unmarshal(rows[i].Payload, &payload)
+			if payload == nil {
+				payload = map[string]any{}
+			}
+			switch rows[i].RecordType {
+			case "feeding":
+				bucket.feedML += payloadFloat(payload, "amount_ml")
+			case "diaper":
+				times := payloadFloat(payload, "times")
+				if times <= 0 {
+					times = 1
+				}
+				bucket.diaper += times
+			}
+		}
+	}
+
+	out := make([]gin.H, 0, len(order))
+	for _, date := range order {
+		bucket := buckets[date]
+		out = append(out, gin.H{
+			"date":         date,
+			"feeding_ml":   int(bucket.feedML + 0.5),
+			"diaper_times": int(bucket.diaper + 0.5),
+		})
+	}
+	return out
 }
 
 // nullableTime 零值返回 nil，便于 JSON 输出 null

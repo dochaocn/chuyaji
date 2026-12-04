@@ -199,7 +199,7 @@ func (h *Handler) ListBabyAttachments(c *gin.Context) {
 	q := h.DB.Table("attachments AS a").
 		Select("a.id, a.url, a.thumb_url, a.created_at, r.id AS record_id, r.record_type, r.occurred_at, r.summary").
 		Joins("INNER JOIN records AS r ON r.id = a.owner_id AND a.owner_type = ?", "baby_record").
-		Where("r.baby_id = ? AND r.phase = ?", babyID, stage).
+		Where("r.baby_id = ? AND r.phase = ? AND r.record_type <> ?", babyID, stage, "sleep").
 		Order("a.created_at DESC, a.id DESC")
 
 	if cursor != "" {

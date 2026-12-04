@@ -109,7 +109,7 @@ export interface RecordListOptions {
   to?: string;
 }
 
-export type GrowthMetricKey = "weight" | "height" | "head";
+export type GrowthMetricKey = "weight" | "height";
 
 export interface GrowthSeriesPoint {
   record_id: number;
@@ -177,8 +177,6 @@ export type DailyMetricBucket = {
   total_times?: number;
   /** 当日最后一次该类型记录时间，无记录为 null */
   last_at?: string | null;
-  /** 睡眠专用：当日单次最长时长 */
-  longest_min?: number;
   /** 排便专用：当日最后一条记录的性状 */
   last_consistency?: string;
 };
@@ -186,12 +184,17 @@ export type DailyMetricBucket = {
 export type BabyDailySummary = {
   date: string;
   feeding: DailyMetricBucket;
-  sleep: DailyMetricBucket;
   diaper: DailyMetricBucket;
 };
 
-export async function apiBabyDashboard(babyId?: number, recordsLimit = 20) {
-  const qs = queryString({ baby_id: babyId, records_limit: recordsLimit });
+export type BabyWeekRhythmDay = {
+  date: string;
+  feeding_ml: number;
+  diaper_times: number;
+};
+
+export async function apiBabyDashboard(babyId?: number, recordsLimit = 20, recordsDays?: number) {
+  const qs = queryString({ baby_id: babyId, records_limit: recordsLimit, records_days: recordsDays });
   const path = `/api/v1/dashboard/baby?${qs}`;
   return request<{
     profile: Baby | null;
@@ -199,6 +202,7 @@ export async function apiBabyDashboard(babyId?: number, recordsLimit = 20) {
     latest_records: RecordItem[];
     growth_summary?: Record<string, unknown>;
     daily_summary?: BabyDailySummary;
+    week_rhythm?: BabyWeekRhythmDay[];
   }>({ path });
 }
 

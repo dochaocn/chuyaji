@@ -60,8 +60,6 @@ func TestBabyDailySummaryUsesShanghaiDay(t *testing.T) {
 		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 1, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":120}`))},
 		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 23, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":80}`))},
 		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 29, 1, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":50}`))},
-		{BabyID: babyID, Phase: "postnatal", RecordType: "sleep", OccurredAt: time.Date(2026, 11, 27, 23, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"duration_min":40}`))},
-		{BabyID: babyID, Phase: "postnatal", RecordType: "sleep", OccurredAt: time.Date(2026, 11, 28, 8, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"duration_min":90}`))},
 		{BabyID: babyID, Phase: "prenatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 12, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":999}`))},
 	}
 	for i := range rows {
@@ -80,9 +78,8 @@ func TestBabyDailySummaryUsesShanghaiDay(t *testing.T) {
 	if feeding["count"] != 2 || feeding["total_ml"] != 200 {
 		t.Fatalf("feeding = %#v", feeding)
 	}
-	sleep := summary["sleep"].(gin.H)
-	if sleep["count"] != 1 || sleep["total_duration_min"] != 90 {
-		t.Fatalf("sleep = %#v", sleep)
+	if _, ok := summary["sleep"]; ok {
+		t.Fatalf("sleep summary still present: %#v", summary["sleep"])
 	}
 
 	var buckets []dailyCount
@@ -100,8 +97,59 @@ func TestBabyDailySummaryUsesShanghaiDay(t *testing.T) {
 	for _, b := range buckets {
 		got[b.Date] = b.BabyRecords
 	}
-	if got["2026-11-27"] != 1 || got["2026-11-28"] != 3 || got["2026-11-29"] != 1 {
+	if got["2026-11-28"] != 2 || got["2026-11-29"] != 1 {
 		t.Fatalf("buckets = %#v", got)
+	}
+}
+
+func TestBabyWeekRhythmUsesShanghaiDays(t *testing.T) {
+	db := openShanghaiTestDB(t)
+	loc := shanghaiLocation()
+	const babyID = 7
+	rows := []model.Record{
+		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 22, 8, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":30}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 1, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":120}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 23, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":80}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 29, 1, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":50}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper", OccurredAt: time.Date(2026, 11, 28, 9, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"times":2}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper", OccurredAt: time.Date(2026, 11, 26, 9, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{}`))},
+		{BabyID: babyID, Phase: "prenatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 12, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":999}`))},
+		{BabyID: 8, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 12, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":999}`))},
+	}
+	for i := range rows {
+		if err := db.Create(&rows[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := &Handler{DB: db}
+	now := time.Date(2026, 11, 28, 15, 0, 0, 0, loc)
+	rhythm := h.buildBabyWeekRhythm(babyID, now)
+	if len(rhythm) != 7 {
+		t.Fatalf("len = %d", len(rhythm))
+	}
+	if rhythm[0]["date"] != "2026-11-22" || rhythm[6]["date"] != "2026-11-28" {
+		t.Fatalf("range = %v .. %v", rhythm[0]["date"], rhythm[6]["date"])
+	}
+	byDate := map[string]gin.H{}
+	for _, day := range rhythm {
+		byDate[day["date"].(string)] = day
+	}
+	if byDate["2026-11-22"]["feeding_ml"] != 30 {
+		t.Fatalf("first day = %#v", byDate["2026-11-22"])
+	}
+	today := byDate["2026-11-28"]
+	if today["feeding_ml"] != 200 || today["diaper_times"] != 2 {
+		t.Fatalf("today = %#v", today)
+	}
+	if _, ok := today["sleep_min"]; ok {
+		t.Fatalf("sleep still present: %#v", today)
+	}
+	if byDate["2026-11-26"]["diaper_times"] != 1 {
+		t.Fatalf("earlier = %#v", byDate["2026-11-26"])
+	}
+	if byDate["2026-11-23"]["feeding_ml"] != 0 || byDate["2026-11-23"]["diaper_times"] != 0 {
+		t.Fatalf("empty day = %#v", byDate["2026-11-23"])
 	}
 }
 

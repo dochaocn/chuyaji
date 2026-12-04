@@ -50,7 +50,6 @@ func (h *Handler) buildGrowthSeriesResponse(babyID uint64, baby *model.Baby) gin
 	emptySeries := gin.H{
 		"weight": []growthPointOut{},
 		"height": []growthPointOut{},
-		"head":   []growthPointOut{},
 	}
 	out := gin.H{
 		"baby_id":    babyID,
@@ -58,7 +57,7 @@ func (h *Handler) buildGrowthSeriesResponse(babyID uint64, baby *model.Baby) gin
 		"gender":     baby.Gender,
 		"standard":   "who",
 		"series":     emptySeries,
-		"reference":  gin.H{"weight": []growthref.Point{}, "height": []growthref.Point{}, "head": []growthref.Point{}},
+		"reference":  gin.H{"weight": []growthref.Point{}, "height": []growthref.Point{}},
 	}
 	if baby.BirthDate == nil {
 		out["hint"] = "请先在宝宝档案填写出生日期与性别，以显示 WHO 参考曲线与百分位"
@@ -73,7 +72,6 @@ func (h *Handler) buildGrowthSeriesResponse(babyID uint64, baby *model.Baby) gin
 
 	weight := []growthPointOut{}
 	height := []growthPointOut{}
-	head := []growthPointOut{}
 	maxAge := 0
 	for i := range rows {
 		var payload map[string]any
@@ -97,12 +95,6 @@ func (h *Handler) buildGrowthSeriesResponse(babyID uint64, baby *model.Baby) gin
 				Percentile: growthref.Percentile(sex, growthref.MetricHeight, ageDays, v),
 			})
 		}
-		if v, ok := numericPayloadValue(payload, "head_circumference_cm"); ok {
-			head = append(head, growthPointOut{
-				RecordID: rows[i].ID, AgeDays: ageDays, OccurredAt: rows[i].OccurredAt, Value: v, Unit: "cm",
-				Percentile: growthref.Percentile(sex, growthref.MetricHead, ageDays, v),
-			})
-		}
 	}
 	if maxAge < 180 {
 		maxAge = 365
@@ -111,11 +103,10 @@ func (h *Handler) buildGrowthSeriesResponse(babyID uint64, baby *model.Baby) gin
 	if refMax < 365 {
 		refMax = 365
 	}
-	out["series"] = gin.H{"weight": weight, "height": height, "head": head}
+	out["series"] = gin.H{"weight": weight, "height": height}
 	out["reference"] = gin.H{
 		"weight": growthref.Curves(sex, growthref.MetricWeight, refMax),
 		"height": growthref.Curves(sex, growthref.MetricHeight, refMax),
-		"head":   growthref.Curves(sex, growthref.MetricHead, refMax),
 	}
 	if baby.Gender == "" {
 		out["hint"] = "未填写性别时默认按男宝 WHO 参考曲线；可在档案中补充性别以更准确"

@@ -65,13 +65,6 @@
                 <text>{{ diaperStatusLabel }}</text>
               </view>
             </view>
-            <view class="daily-card" @click="onDailyCardTap('sleep')">
-              <text class="daily-label">睡眠</text>
-              <text class="daily-main">{{ sleepTotalLabel }}</text>
-              <view class="daily-meta">
-                <text>{{ sleepCount }} 次</text>
-              </view>
-            </view>
           </view>
         </view>
 
@@ -79,6 +72,30 @@
           <text class="feeding-next-title">下次喂养</text>
           <text class="feeding-next-time">{{ nextFeedingTimeLabel || "—" }}</text>
           <text class="feeding-next-remaining">{{ feedingRemainingLabel }}</text>
+        </view>
+
+        <view v-if="isPostnatalStage && weekRhythm.length" class="panel">
+          <view class="panel-head">
+            <text class="panel-title">近 7 天</text>
+            <text class="panel-date">奶 ml · 便次</text>
+          </view>
+          <view class="rhythm">
+            <view class="rhythm-legend">
+              <text class="rhythm-legend-date"> </text>
+              <text>奶</text>
+              <text>便</text>
+            </view>
+            <view
+              v-for="day in weekRhythm"
+              :key="day.date"
+              :class="['rhythm-day', day.isToday && 'rhythm-day--today']"
+              @click="openRhythmDay(day.date)"
+            >
+              <text class="rhythm-date">{{ day.label }}</text>
+              <text class="rhythm-val">{{ day.feedingLabel }}</text>
+              <text class="rhythm-val">{{ day.diaperLabel }}</text>
+            </view>
+          </view>
         </view>
 
         <!-- 时间线 -->
@@ -89,7 +106,7 @@
           </view>
 
           <view v-if="loading && !timelineRows.length" class="tl-empty">加载中…</view>
-          <view v-else-if="!timelineRows.length" class="tl-empty">还没有记录</view>
+          <view v-else-if="!timelineRows.length" class="tl-empty">今日暂无记录</view>
 
           <view v-else class="tl-list">
             <view v-for="row in timelineRows" :key="row.item.id" class="tl-card" @click="openRecord(row.item.id)">
@@ -125,6 +142,10 @@
 
         <!-- 更多入口 -->
         <view class="more-list">
+          <view v-if="isPostnatalStage" class="more-item" @click="goVisitBrief">
+            <text class="more-text">就诊近况</text>
+            <text class="more-chev">›</text>
+          </view>
           <view class="more-item" @click="goGrowth">
             <text class="more-text">生长趋势</text>
             <text class="more-chev">›</text>
@@ -141,15 +162,6 @@
       </template>
     </template>
 
-    <QuickRecordSheet
-      v-if="quickTemplate"
-      :visible="showQuickSheet"
-      :template="quickTemplate"
-      :baby-id="Number(session.babyId) || Number(dashboard?.profile?.id) || 0"
-      :today-count="feedingTodayCount"
-      @close="showQuickSheet = false"
-      @saved="onQuickSaved"
-    />
   </view>
 </template>
 
@@ -159,15 +171,14 @@ import { computed, ref } from "vue";
 import { SHOW_FAMILY_FEATURES } from "@/api/config";
 import {
   apiBabyDashboard,
-  apiCreateRecord,
   apiListRecords,
   apiListBabies,
   apiMe,
   type Baby,
   type BabyDailySummary,
+  type BabyWeekRhythmDay,
   type RecordItem,
 } from "@/api/chuyaji";
-import { uploadRecordAttachment } from "@/api/upload";
 import { useAuthStore } from "@/store/auth";
 import { useSessionStore } from "@/store/session";
 import {
@@ -182,8 +193,6 @@ import {
 import { calcGestation, calcAgeDays, isPostnatal } from "@/utils/gestation";
 import { resolvePublicMediaUrl } from "@/utils/mediaUrl";
 import { formatDateTime } from "@/utils/datetime";
-import { formatDurationMinutes } from "@/utils/duration";
-import QuickRecordSheet from "@/components/QuickRecordSheet.vue";
 import WorkbenchHeader from "@/components/WorkbenchHeader.vue";
 
 const auth = useAuthStore();
@@ -209,11 +218,10 @@ const dashboard = ref<{
   latest_records: RecordItem[];
   growth_summary?: Record<string, unknown>;
   daily_summary?: BabyDailySummary;
+  week_rhythm?: BabyWeekRhythmDay[];
 } | null>(null);
 
 const babies = ref<Baby[]>([]);
-const showQuickSheet = ref(false);
-const quickTemplate = ref<RecordTemplate | null>(null);
 const lastFeedingRecordAt = ref("");
 const lastFeedingType = ref("");
 const countdownNow = ref(Date.now());
@@ -237,7 +245,7 @@ const stageTitle = computed(() => {
   return "宝宝档案";
 });
 
-/** 三个日常记录模板（顺序固定：喂养 / 睡眠 / 排便） */
+/** 日常记录模板（顺序固定：喂养 / 排便） */
 const dailyTemplates = computed<RecordTemplate[]>(() =>
   ACTIVE_POSTNATAL_TYPES.map((t) => BABY_TEMPLATES.postnatal.find((tmpl) => tmpl.value === t)).filter(
     (t): t is RecordTemplate => !!t
@@ -260,9 +268,6 @@ const feedingTotalMl = computed(() => {
 });
 const feedingCount = computed(() => dailySummary.value?.feeding?.count ?? 0);
 
-const sleepTotalLabel = computed(() => formatDurationMinutes(dailySummary.value?.sleep?.total_duration_min ?? 0));
-const sleepCount = computed(() => dailySummary.value?.sleep?.count ?? 0);
-
 const diaperTotalLabel = computed(() => {
   const times = dailySummary.value?.diaper?.total_times ?? 0;
   return `${times} 次`;
@@ -275,7 +280,23 @@ const diaperStatusLabel = computed(() => {
   const raw = summary.last_consistency || "";
   return raw && raw !== "normal" ? "异常" : "正常";
 });
-const feedingTodayCount = computed(() => dailySummary.value?.feeding?.count ?? 0);
+const WEEKDAY = "日一二三四五六";
+
+const weekRhythm = computed(() => {
+  const today = dailySummary.value?.date || "";
+  return (dashboard.value?.week_rhythm ?? []).map((day) => {
+    const parts = day.date.split("-").map(Number);
+    const weekday = Number.isFinite(parts[0]) ? new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1)).getUTCDay() : 0;
+    const isToday = day.date === today;
+    return {
+      date: day.date,
+      label: isToday ? "今" : WEEKDAY[weekday] || "",
+      isToday,
+      feedingLabel: day.feeding_ml > 0 ? String(day.feeding_ml) : "—",
+      diaperLabel: day.diaper_times > 0 ? String(day.diaper_times) : "—",
+    };
+  });
+});
 
 /** 奶粉、混合，以及未填写方式的记录，用奶粉/混合间隔；母乳用母乳间隔。 */
 function feedingIntervalHoursFor(type: string) {
@@ -443,7 +464,7 @@ async function loadDashboard() {
   loading.value = true;
   try {
     const [data, babyPage] = await Promise.all([
-      apiBabyDashboard(session.babyId || undefined),
+      apiBabyDashboard(session.babyId || undefined, 20, 1),
       apiListBabies().catch(() => ({ items: [] as Baby[] })),
     ]);
     dashboard.value = data;
@@ -498,7 +519,7 @@ function onSwitchBaby() {
   });
 }
 
-function onDailyCardTap(value: "feeding" | "sleep" | "diaper") {
+function onDailyCardTap(value: "feeding" | "diaper") {
   const tmpl = dailyTemplates.value.find((t) => t.value === value);
   if (tmpl) onDailyRecord(tmpl);
 }
@@ -509,42 +530,9 @@ function onDailyRecord(tmpl: RecordTemplate) {
     uni.showToast({ title: "请先创建宝宝档案", icon: "none" });
     return;
   }
-  quickTemplate.value = tmpl;
-  showQuickSheet.value = true;
-}
-
-async function onQuickSaved(payload: Record<string, unknown>, summary: string, photos: string[] = []) {
-  const bid = Number(session.babyId) || Number(dashboard.value?.profile?.id) || 0;
-  if (!bid) {
-    uni.showToast({ title: "缺少宝宝档案", icon: "none" });
-    showQuickSheet.value = false;
-    return;
-  }
-  if (bid !== Number(session.babyId)) session.setBaby(bid);
-  try {
-    const created = await apiCreateRecord(bid, {
-      phase: "postnatal",
-      record_type: quickTemplate.value!.value,
-      occurred_at: new Date().toISOString(),
-      summary,
-      payload,
-    });
-    let failed = 0;
-    for (const path of photos) {
-      try {
-        await uploadRecordAttachment(created.id, path);
-      } catch (e) {
-        console.error(e);
-        failed++;
-      }
-    }
-    showQuickSheet.value = false;
-    uni.showToast({ title: failed ? `${failed} 张图片上传失败` : "已保存", icon: failed ? "none" : "success" });
-    await loadDashboard();
-  } catch (e) {
-    console.error(e);
-    uni.showToast({ title: "保存失败", icon: "none" });
-  }
+  uni.navigateTo({
+    url: `/pages/baby/record-edit?baby_id=${bid}&phase=postnatal&type=${tmpl.value}`,
+  });
 }
 
 function goPrivacy() {
@@ -571,6 +559,11 @@ function goGrowth() {
   uni.navigateTo({ url: `/pages/baby/growth?baby_id=${session.babyId}` });
 }
 
+function goVisitBrief() {
+  if (!session.babyId) return;
+  uni.navigateTo({ url: `/pages/baby/visit-brief?baby_id=${session.babyId}` });
+}
+
 function goVaccinePlan() {
   if (!session.babyId) return;
   uni.navigateTo({ url: `/pages/baby/vaccine-plan?baby_id=${session.babyId}` });
@@ -584,6 +577,13 @@ function goAlbum() {
 function goTimeline() {
   if (!session.babyId) return;
   uni.navigateTo({ url: `/pages/baby/record-list?baby_id=${session.babyId}` });
+}
+
+function openRhythmDay(date: string) {
+  if (!session.babyId) return;
+  uni.navigateTo({
+    url: `/pages/baby/record-list?baby_id=${session.babyId}&phase=postnatal&from=${date}&to=${date}`,
+  });
 }
 
 </script>
@@ -742,6 +742,65 @@ function goTimeline() {
   gap: 4rpx;
   font-size: 20rpx;
   color: $cj-text-secondary;
+}
+
+.rhythm {
+  display: flex;
+  gap: 6rpx;
+}
+
+.rhythm-legend,
+.rhythm-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  font-size: 20rpx;
+  line-height: 1.2;
+}
+
+.rhythm-legend {
+  flex: 0 0 36rpx;
+  color: $cj-text-muted;
+}
+
+.rhythm-legend-date {
+  height: 28rpx;
+}
+
+.rhythm-day {
+  flex: 1;
+  min-width: 0;
+  padding: 8rpx 0;
+  border-radius: $cj-radius-lg;
+  color: $cj-text-secondary;
+
+  &:active {
+    opacity: 0.75;
+  }
+}
+
+.rhythm-day--today {
+  background: $cj-surface-2;
+  color: $cj-primary-dark;
+}
+
+.rhythm-date {
+  height: 28rpx;
+  font-size: 22rpx;
+  font-weight: $cj-fw-title;
+  color: $cj-ink;
+}
+
+.rhythm-day--today .rhythm-date {
+  color: $cj-primary-dark;
+}
+
+.rhythm-val {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 20rpx;
+  white-space: nowrap;
 }
 
 .feeding-next-panel {

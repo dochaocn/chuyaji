@@ -52,3 +52,23 @@ export function shanghaiMonthKey(value: string | number | Date | undefined | nul
   if (!parts) return String(value ?? "").slice(0, 7);
   return `${parts.y}-${pad(parts.m)}`;
 }
+
+/** 上海日历日 yyyy-MM-dd */
+export function shanghaiYmd(value: string | number | Date | undefined | null): string {
+  const parts = shanghaiParts(value);
+  if (!parts) return "";
+  return `${parts.y}-${pad(parts.m)}-${pad(parts.d)}`;
+}
+
+/** 上海日历日加减天数。ymd 必须是 yyyy-MM-dd。 */
+export function shanghaiAddDays(ymd: string, delta: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const next = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + delta));
+  return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
+}
+
+export function shanghaiHm(value: string | number | Date | undefined | null): string {
+  const parts = shanghaiParts(value);
+  if (!parts) return "";
+  return `${pad(parts.hh)}:${pad(parts.mm)}`;
+}

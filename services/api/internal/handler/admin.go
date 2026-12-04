@@ -49,7 +49,7 @@ func (h *Handler) AdminOverview(c *gin.Context) {
 	h.DB.Model(&model.User{}).Count(&userCount)
 	h.DB.Model(&model.Baby{}).Count(&babyCount)
 	h.DB.Model(&model.Mother{}).Count(&motherCount)
-	h.DB.Model(&model.Record{}).Count(&recordCount)
+	h.DB.Model(&model.Record{}).Where("record_type <> ?", "sleep").Count(&recordCount)
 	h.DB.Model(&model.MotherRecord{}).Count(&motherRecordCount)
 	h.DB.Model(&model.Reminder{}).Where("status = ?", "pending").Count(&reminderPendingCount)
 
@@ -306,7 +306,7 @@ func (h *Handler) AdminListRecords(c *gin.Context) {
 		pageSize = 20
 	}
 
-	q := h.DB.Model(&model.Record{})
+	q := h.DB.Model(&model.Record{}).Where("record_type <> ?", "sleep")
 	if bid := c.Query("baby_id"); bid != "" {
 		q = q.Where("baby_id = ?", bid)
 	}
@@ -629,7 +629,7 @@ func (h *Handler) AdminAnalyticsRecords(c *gin.Context) {
 	var babyRows []dailyCount
 	h.DB.Model(&model.Record{}).
 		Select(dayExpr+" as date, count(*) as baby_records").
-		Where("occurred_at >= ?", since).
+		Where("occurred_at >= ? AND record_type <> ?", since, "sleep").
 		Group(dayExpr).
 		Order("date ASC").
 		Scan(&babyRows)
@@ -660,7 +660,7 @@ func (h *Handler) AdminAnalyticsRecords(c *gin.Context) {
 	var typeDist []typeCount
 	h.DB.Model(&model.Record{}).
 		Select("record_type, count(*) as count").
-		Where("occurred_at >= ?", since).
+		Where("occurred_at >= ? AND record_type <> ?", since, "sleep").
 		Group("record_type").
 		Order("count DESC").
 		Scan(&typeDist)

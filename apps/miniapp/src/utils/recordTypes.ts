@@ -1,10 +1,8 @@
-import { formatDurationMinutes } from "@/utils/duration";
-
 export type TemplateField = {
   key: string;
   label: string;
   placeholder?: string;
-  type: "text" | "number" | "date" | "select" | "duration";
+  type: "text" | "number" | "date" | "select";
   unit?: string;
   options?: { value: string; label: string }[];
 };
@@ -174,51 +172,6 @@ const postnatalTemplates: RecordTemplate[] = [
     },
   },
   {
-    value: "sleep",
-    label: "睡眠",
-    entryLabel: "睡眠",
-    mode: "quick",
-    recommendedFields: [
-      {
-        key: "duration_min",
-        label: "睡眠时长",
-        type: "duration",
-        placeholder: "0",
-      },
-    ],
-    optionalFields: [
-      {
-        key: "night_wake",
-        label: "夜醒次数",
-        type: "select",
-        options: [
-          { value: "0", label: "0 次" },
-          { value: "1", label: "1 次" },
-          { value: "2", label: "2 次" },
-          { value: "3", label: "3 次" },
-          { value: "4", label: "4 次及以上" },
-        ],
-      },
-      {
-        key: "fall_asleep",
-        label: "入睡情况",
-        type: "select",
-        options: [
-          { value: "easy", label: "顺利入睡" },
-          { value: "pat", label: "需拍哄" },
-          { value: "rock", label: "需抱睡" },
-          { value: "cry", label: "哭闹后入睡" },
-        ],
-      },
-    ],
-    autoSummary: (payload) => {
-      const min = Number(payload.duration_min);
-      if (Number.isFinite(min) && min > 0) return `睡眠 ${formatDurationMinutes(min)}`;
-      return "睡眠已记录";
-    },
-    metricKeys: ["duration_min"],
-  },
-  {
     value: "diaper",
     label: "排便",
     entryLabel: "排便",
@@ -268,11 +221,18 @@ const postnatalTemplates: RecordTemplate[] = [
       { key: "height_cm", label: "身长", type: "number", placeholder: "例如 58", unit: "cm" },
     ],
     optionalFields: [
-      { key: "head_circumference_cm", label: "头围", type: "number", placeholder: "例如 38", unit: "cm" },
       { key: "method", label: "记录方式", type: "text", placeholder: "例如医院测量、家中体重秤" },
     ],
     summaryPlaceholder: "今天测得的生长数据如何？",
-    metricKeys: ["weight_g", "height_cm", "head_circumference_cm"],
+    metricKeys: ["weight_g", "height_cm"],
+    autoSummary: (payload) => {
+      const parts: string[] = [];
+      const weight = Number(payload.weight_g);
+      const height = Number(payload.height_cm);
+      if (Number.isFinite(weight) && weight > 0) parts.push(`体重 ${weight}g`);
+      if (Number.isFinite(height) && height > 0) parts.push(`身长 ${height}cm`);
+      return parts.length ? parts.join("，") : "生长已记录";
+    },
   },
   {
     value: "development",
@@ -302,6 +262,21 @@ const postnatalTemplates: RecordTemplate[] = [
       { key: "description", label: "表现描述", type: "text", placeholder: "详细描述这个里程碑" },
     ],
     summaryPlaceholder: "今天出现了什么新的成长表现？",
+    autoSummary: (payload) => {
+      const labels: Record<string, string> = {
+        smile: "第一次微笑",
+        head_up: "抬头",
+        roll: "翻身",
+        sit: "独坐",
+        crawl: "爬行",
+        stand: "扶站",
+        walk: "行走",
+        first_word: "第一个词",
+        other: "其他",
+      };
+      const key = String(payload.milestone || "");
+      return labels[key] || "发育已记录";
+    },
   },
   {
     value: "checkup",
@@ -355,12 +330,20 @@ const postnatalTemplates: RecordTemplate[] = [
       { key: "hospital", label: "就诊医院", type: "text", placeholder: "可选" },
     ],
     summaryPlaceholder: "这次生病主要情况是什么？",
+    autoSummary: (payload) => {
+      const parts: string[] = [];
+      const symptom = String(payload.symptom || "").trim();
+      const temp = Number(payload.temperature_celsius);
+      if (symptom) parts.push(symptom);
+      if (Number.isFinite(temp) && temp > 0) parts.push(`${temp}℃`);
+      return parts.length ? parts.join("，") : "生病已记录";
+    },
     metricKeys: ["temperature_celsius"],
   },
 ];
 
-/** 首页只暴露三个日常记录类型（喂养/睡眠/排便）；生长改由生长趋势页进入 */
-export const ACTIVE_POSTNATAL_TYPES = ["feeding", "sleep", "diaper"] as const;
+/** 首页日常记录类型（喂养/排便）；生长改由生长趋势页进入 */
+export const ACTIVE_POSTNATAL_TYPES = ["feeding", "diaper"] as const;
 
 export const BABY_TEMPLATES = {
   prenatal: prenatalTemplates,
@@ -384,7 +367,7 @@ export const BABY_RECORD_TYPE_FILTER_OPTIONS: { value: string; label: string }[]
 ];
 
 /**
- * 摘要展示统一入口：带 autoSummary 的类型（喂养/睡眠/排便）一律按 payload 重新推导，
+ * 摘要展示统一入口：带 autoSummary 的类型（喂养/排便）一律按 payload 重新推导，
  * 避免历史记录里 summary 与字段值不一致（例如 summary 写「2 次」但 times=1）。
  */
 export function resolveRecordSummary(record: {
@@ -421,10 +404,6 @@ export function formatFieldValueForDisplay(
 ): string | null {
   const raw = payload[field.key];
   if (raw === null || raw === undefined || raw === "") return null;
-  if (field.type === "duration") {
-    const total = Number(raw);
-    return Number.isFinite(total) && total > 0 ? formatDurationMinutes(total) : null;
-  }
   if (field.type === "select") {
     const hit = field.options?.find((o) => o.value === String(raw));
     return hit?.label ?? String(raw);
