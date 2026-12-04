@@ -310,7 +310,12 @@ const optionalFields = computed(() => currentTemplate.value?.optionalFields ?? [
 const visibleFields = computed<TemplateField[]>(() => [
   ...recommendedFields.value,
   ...optionalFields.value,
-]);
+].filter((field) => {
+  if (recordType.value !== "feeding") return true;
+  if (field.key === "feeding_method") return extras.feeding_type === "breast";
+  if (field.key === "duration_min") return extras.feeding_type === "breast" && extras.feeding_method === "direct";
+  return true;
+}));
 
 function isOptionalField(field: TemplateField): boolean {
   return optionalFields.value.some((f) => f.key === field.key);
@@ -476,6 +481,13 @@ function buildPayload(): Record<string, unknown> {
     const maybeNumber = Number(raw);
     const wantsNumber = field.type === "number";
     base[field.key] = wantsNumber && Number.isFinite(maybeNumber) ? maybeNumber : raw;
+  }
+  if (recordType.value === "feeding" && (extras.feeding_type === "formula" || extras.feeding_type === "mixed")) {
+    base.feeding_method = "bottle";
+    delete base.duration_min;
+  }
+  if (recordType.value === "feeding" && extras.feeding_type === "breast" && extras.feeding_method === "bottle") {
+    delete base.duration_min;
   }
   const noteText = note.value.trim();
   if (noteText) base.note = noteText;

@@ -142,12 +142,9 @@ const postnatalTemplates: RecordTemplate[] = [
     entryLabel: "喂养",
     mode: "quick",
     recommendedFields: [
-      { key: "amount_ml", label: "奶量", type: "number", placeholder: "例如 120", unit: "ml" },
-    ],
-    optionalFields: [
       {
         key: "feeding_type",
-        label: "喂养方式",
+        label: "奶的类型",
         type: "select",
         options: [
           { value: "formula", label: "奶粉" },
@@ -155,6 +152,19 @@ const postnatalTemplates: RecordTemplate[] = [
           { value: "mixed", label: "混合" },
         ],
       },
+      {
+        key: "feeding_method",
+        label: "喂养方式",
+        type: "select",
+        options: [
+          { value: "direct", label: "亲喂" },
+          { value: "bottle", label: "奶瓶" },
+        ],
+      },
+    ],
+    optionalFields: [
+      { key: "amount_ml", label: "奶量", type: "number", placeholder: "未知可留空", unit: "ml" },
+      { key: "duration_min", label: "亲喂时长", type: "number", placeholder: "例如 15", unit: "分钟" },
       {
         key: "spit_up",
         label: "是否吐奶",
@@ -442,6 +452,10 @@ export function getBabyRecordPreviewRows(
   for (const field of fields) {
     if (rows.length >= maxFields) break;
     const raw = formatFieldValueForDisplay(field, payload);
+    if (field.key === "amount_ml" && record.record_type === "feeding" && payload.feeding_method === "direct" && raw === null) {
+      rows.push({ label: "奶量", value: "未知" });
+      continue;
+    }
     if (raw === null) continue;
     rows.push({ label: field.label, value: previewValueForTemplateField(field, raw) });
   }
