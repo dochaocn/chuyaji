@@ -450,6 +450,18 @@ async function loadPreset(prefill?: string) {
     preset = uni.getStorageSync(storageKey) as typeof preset;
     uni.removeStorageSync(storageKey);
   } catch {}
+  if (!preset && prefill !== "last" && recordType.value === "feeding" && phase.value === "postnatal" && babyId.value) {
+    try {
+      const latest = await apiLatestRecord(babyId.value, "feeding", "postnatal");
+      const payload = latest.item?.payload;
+      if (payload) {
+        const feedingType = payload.feeding_type;
+        const feedingMethod = payload.feeding_method;
+        if (typeof feedingType === "string" && ["breast", "formula", "mixed"].includes(feedingType)) extras.feeding_type = feedingType;
+        if (feedingType === "breast" && typeof feedingMethod === "string" && ["direct", "bottle"].includes(feedingMethod)) extras.feeding_method = feedingMethod;
+      }
+    } catch (error) { console.error(error); }
+  }
   if (!preset && prefill === "last" && babyId.value && recordType.value) {
     try {
       const latest = await apiLatestRecord(babyId.value, recordType.value, phase.value);
@@ -482,12 +494,9 @@ function buildPayload(): Record<string, unknown> {
     const wantsNumber = field.type === "number";
     base[field.key] = wantsNumber && Number.isFinite(maybeNumber) ? maybeNumber : raw;
   }
-  if (recordType.value === "feeding" && (extras.feeding_type === "formula" || extras.feeding_type === "mixed")) {
-    base.feeding_method = "bottle";
-    delete base.duration_min;
-  }
-  if (recordType.value === "feeding" && extras.feeding_type === "breast" && extras.feeding_method === "bottle") {
-    delete base.duration_min;
+  if (recordType.value === "feeding") {
+    if (extras.feeding_type !== "breast") delete base.feeding_method;
+    if (extras.feeding_type !== "breast" || extras.feeding_method !== "direct") delete base.duration_min;
   }
   const noteText = note.value.trim();
   if (noteText) base.note = noteText;
@@ -543,7 +552,7 @@ async function uploadPendingForRecord(id: number) {
     try { await uploadRecordAttachment(id, item.path); pendingPaths.value = pendingPaths.value.filter((p) => p.key !== item.key); }
     catch (e) { console.error(e); failed++; }
   }
-  if (failed > 0) uni.showToast({ title: `${failed} 张图片上传失败`, icon: "none" });
+  return failed;
 }
 
 async function onDelete() {
@@ -572,6 +581,7 @@ async function onDelete() {
 }
 
 async function save() {
+  if (loading.value) return;
   if (!babyId.value) { uni.showToast({ title: "缺少宝宝档案", icon: "none" }); return; }
   if (!occurredAt.value.trim()) { uni.showToast({ title: "请选择发生日期", icon: "none" }); return; }
   loading.value = true;
@@ -589,12 +599,13 @@ async function save() {
     };
     if (recordId.value) {
       await apiPatchRecord(recordId.value, body);
-      await uploadPendingForRecord(recordId.value);
+      const failed = await uploadPendingForRecord(recordId.value);
+      uni.showToast({ title: failed ? `已保存，${failed} 张图片上传失败` : "已保存", icon: failed ? "none" : "success" });
     } else {
       const created = await apiCreateRecord(babyId.value, body);
-      await uploadPendingForRecord(created.id);
+      const failed = await uploadPendingForRecord(created.id);
+      uni.showToast({ title: failed ? `已保存，${failed} 张图片上传失败` : "已保存", icon: failed ? "none" : "success" });
     }
-    uni.showToast({ title: "已保存", icon: "success" });
     setTimeout(() => uni.navigateBack(), 250);
   } catch (error) {
     console.error(error);

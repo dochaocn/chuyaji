@@ -451,6 +451,7 @@ export function getBabyRecordPreviewRows(
   const fields = [...tmpl.recommendedFields, ...tmpl.optionalFields];
   for (const field of fields) {
     if (rows.length >= maxFields) break;
+    if (record.record_type === "feeding" && field.key === "feeding_method" && payload.feeding_type !== "breast") continue;
     const raw = formatFieldValueForDisplay(field, payload);
     if (field.key === "amount_ml" && record.record_type === "feeding" && payload.feeding_method === "direct" && raw === null) {
       rows.push({ label: "奶量", value: "未知" });

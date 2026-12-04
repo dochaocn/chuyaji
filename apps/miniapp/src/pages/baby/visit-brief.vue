@@ -2,8 +2,12 @@
   <view class="page">
     <view class="page-head">
       <text class="head-kicker">就诊</text>
-      <text class="head-title">近 3 天近况</text>
+      <text class="head-title">就诊近况</text>
       <text class="head-sub">{{ headSub }}</text>
+    </view>
+
+    <view class="range-switch">
+      <button v-for="days in [3, 7]" :key="days" :class="['range-btn', rangeDays === days && 'range-btn--active']" @click="selectRange(days as 3 | 7)">近 {{ days }} 天</button>
     </view>
 
     <view v-if="loading" class="panel">
@@ -19,6 +23,15 @@
           <text class="line-label">{{ line.label }}</text>
           <text class="line-value">{{ line.value }}</text>
         </view>
+      </view>
+      <view class="panel">
+        <text class="day-title">想问医生的问题<text class="optional">选填</text></text>
+        <textarea v-model="questions" class="editor questions" :maxlength="-1" auto-height placeholder="写下想咨询的问题" />
+      </view>
+      <view class="panel">
+        <text class="day-title">复制内容预览与编辑</text>
+        <textarea v-model="editableText" class="editor preview" :maxlength="-1" auto-height />
+        <text class="editor-hint">可直接修改摘要，问题会在复制时附在末尾。</text>
       </view>
       <view class="action-row">
         <button class="action-btn action-btn--ghost" @click="goNewIllness">记一次生病</button>
@@ -44,6 +57,20 @@ const nickname = ref("");
 const loading = ref(true);
 const errorText = ref("");
 const brief = ref<VisitBrief | null>(null);
+const rangeDays = ref<3 | 7>(3);
+const questions = ref("");
+const drafts = ref<Record<3 | 7, string>>({ 3: "", 7: "" });
+const generated = ref<Record<3 | 7, string>>({ 3: "", 7: "" });
+const briefs = ref<Partial<Record<3 | 7, VisitBrief>>>({});
+const editableText = computed({
+  get: () => drafts.value[rangeDays.value],
+  set: (value: string) => { drafts.value[rangeDays.value] = value; },
+});
+
+function selectRange(days: 3 | 7) {
+  rangeDays.value = days;
+  brief.value = briefs.value[days] || null;
+}
 
 const headSub = computed(() => {
   const name = nickname.value.trim();
@@ -96,10 +123,17 @@ async function load() {
   try {
     const baby = await apiGetBaby(babyId.value);
     nickname.value = baby.nickname || "";
-    const today = shanghaiYmd(new Date());
-    const from = shanghaiAddDays(today, -2);
+    const now = new Date();
+    const today = shanghaiYmd(now);
+    const from = shanghaiAddDays(today, -6);
     const records = await loadRecords(from, today);
-    brief.value = buildVisitBrief(nickname.value, new Date(), records);
+    for (const days of [3, 7] as const) {
+      const next = buildVisitBrief(nickname.value, now, records, days);
+      if (drafts.value[days] === generated.value[days]) drafts.value[days] = next.text;
+      generated.value[days] = next.text;
+      briefs.value[days] = next;
+    }
+    brief.value = briefs.value[rangeDays.value] || null;
   } catch (error) {
     console.error(error);
     errorText.value = "加载失败";
@@ -111,7 +145,10 @@ async function load() {
 async function copyBrief() {
   if (!brief.value) return;
   try {
-    await copyToClipboard(brief.value.text);
+    const questionText = questions.value.trim();
+    const content = [editableText.value.trim(), questionText ? `想问医生的问题\n${questionText}` : ""].filter(Boolean).join("\n\n");
+    if (!content) { uni.showToast({ title: "请先填写内容", icon: "none" }); return; }
+    await copyToClipboard(content);
     uni.showToast({ title: "已复制", icon: "none" });
   } catch (error) {
     console.error(error);
@@ -153,6 +190,15 @@ async function copyBrief() {
   font-size: 24rpx;
   color: $cj-text-secondary;
 }
+
+.range-switch { display: flex; gap: 12rpx; margin-bottom: $cj-gap-md; }
+.range-btn { flex: 1; margin: 0; font-size: 25rpx; color: $cj-text-secondary; background: $cj-surface; border-radius: $cj-radius-pill; }
+.range-btn::after { border: none; }
+.range-btn--active { color: #fffefb; background: $cj-primary-dark; }
+.optional { margin-left: 12rpx; font-size: 21rpx; font-weight: 400; color: $cj-text-muted; }
+.editor { box-sizing: border-box; width: 100%; min-height: 100rpx; padding: 18rpx; font-size: 25rpx; line-height: 1.6; color: $cj-text; background: $cj-surface-2; border-radius: $cj-radius-lg; }
+.preview { min-height: 220rpx; white-space: pre-wrap; }
+.editor-hint { display: block; margin-top: 12rpx; font-size: 21rpx; color: $cj-text-muted; }
 
 .panel {
   background: $cj-surface;

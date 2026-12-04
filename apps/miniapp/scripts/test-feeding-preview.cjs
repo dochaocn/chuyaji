@@ -1,0 +1,11 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const Module = require("node:module");
+const ts = require("typescript");
+const mod = new Module("recordTypes");
+mod._compile(ts.transpile(fs.readFileSync("src/utils/recordTypes.ts", "utf8"), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }), "recordTypes.js");
+const preview = (feeding_type, feeding_method) => mod.exports.getBabyRecordPreviewRows({ phase: "postnatal", record_type: "feeding", payload: { feeding_type, feeding_method } });
+assert.equal(preview("formula", "bottle").some((row) => row.label === "喂养方式"), false);
+assert.equal(preview("mixed", "bottle").some((row) => row.label === "喂养方式"), false);
+assert.equal(preview("breast", "bottle").find((row) => row.label === "喂养方式")?.value, "奶瓶");
+assert.equal(preview("breast", "direct").find((row) => row.label === "喂养方式")?.value, "亲喂");

@@ -56,12 +56,22 @@ function dayBrief(date: string, today: string, records: RecordItem[]): VisitDay 
     .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
 
   let feedingMl = 0;
+  let measuredCount = 0;
+  let directCount = 0;
+  let unknownDirectCount = 0;
   let spitUp = 0;
   for (const item of feedings) {
-    feedingMl += payloadNumber(item.payload, "amount_ml");
+    const amount = item.payload.amount_ml;
+    const known = (typeof amount === "number" || (typeof amount === "string" && amount.trim() !== "")) && Number.isFinite(Number(amount)) && Number(amount) >= 0;
+    if (known) { feedingMl += Number(amount); measuredCount += 1; }
+    if (item.payload.feeding_method === "direct") {
+      directCount += 1;
+      if (!known) unknownDirectCount += 1;
+    }
     if (payloadText(item.payload, "spit_up") === "yes") spitUp += 1;
   }
-  const feedingParts = [`${Math.round(feedingMl)} ml`, `${feedings.length} 次`];
+  const feedingParts = [`${feedings.length} 次`, measuredCount ? `已填奶量 ${Math.round(feedingMl)} ml` : "奶量未填写", `亲喂 ${directCount} 次`];
+  if (unknownDirectCount) feedingParts.push(`奶量未知的亲喂 ${unknownDirectCount} 次`);
   if (spitUp > 0) feedingParts.push(`吐奶 ${spitUp} 次`);
 
   let diaperTimes = 0;
@@ -89,12 +99,19 @@ function dayBrief(date: string, today: string, records: RecordItem[]): VisitDay 
     if (temp > 0 || symptom || diagnosis) fevers.push(feverBits.join(" "));
     if (medication) meds.push([time, medication].filter(Boolean).join(" "));
   }
+  const notes = records.filter((item) => ["feeding", "diaper", "illness"].includes(item.record_type))
+    .map((item) => {
+      const note = payloadText(item.payload, "note");
+      const label = item.record_type === "feeding" ? "喂养" : item.record_type === "diaper" ? "排便" : "生病";
+      return note ? [shanghaiHm(item.occurred_at), label, note].filter(Boolean).join(" ") : "";
+    }).filter(Boolean);
 
   const lines: VisitLine[] = [
-    { label: "奶量", value: feedings.length ? feedingParts.join(" · ") : "没有记录" },
+    { label: "喂养", value: feedings.length ? feedingParts.join(" · ") : "没有记录" },
     { label: "大便", value: diaperValue },
-    { label: "发热", value: fevers.length ? fevers.join("；") : "无" },
-    { label: "用药", value: meds.length ? meds.join("；") : "无" },
+    { label: "发热", value: fevers.length ? fevers.join("；") : "未记录" },
+    { label: "用药", value: meds.length ? meds.join("；") : "未记录" },
+    ...(notes.length ? [{ label: "备注", value: notes.join("；") }] : []),
   ];
   return {
     date,
@@ -103,9 +120,9 @@ function dayBrief(date: string, today: string, records: RecordItem[]): VisitDay 
   };
 }
 
-export function buildVisitBrief(nickname: string, now: Date, records: RecordItem[]): VisitBrief {
+export function buildVisitBrief(nickname: string, now: Date, records: RecordItem[], rangeDays: 3 | 7 = 3): VisitBrief {
   const today = shanghaiYmd(now);
-  const dates = [shanghaiAddDays(today, -2), shanghaiAddDays(today, -1), today];
+  const dates = Array.from({ length: rangeDays }, (_, i) => shanghaiAddDays(today, i - rangeDays + 1));
   const byDate = new Map<string, RecordItem[]>();
   for (const date of dates) byDate.set(date, []);
   for (const item of records) {
@@ -116,7 +133,7 @@ export function buildVisitBrief(nickname: string, now: Date, records: RecordItem
   }
   const days = dates.map((date) => dayBrief(date, today, byDate.get(date) || []));
   const name = nickname.trim() || "宝宝";
-  const rangeLabel = `${monthDay(dates[0])}–${monthDay(dates[2])}`;
+  const rangeLabel = `${monthDay(dates[0])}–${monthDay(dates[dates.length - 1])}`;
   const text = [
     `初芽记就诊近况`,
     name,
