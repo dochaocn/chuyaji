@@ -1,56 +1,58 @@
 <template>
   <view class="page">
     <view class="head">
-      <text class="head-kicker">成长相册</text>
-      <text class="head-title">记录里的照片与报告</text>
-      <text class="head-desc">按上传时间倒序浏览，点开可预览或跳回来源记录。</text>
+      <text class="head-kicker">成长</text>
+      <text class="head-title">成长相册</text>
     </view>
 
-    <view v-if="loading && !items.length" class="empty-card">
+    <view v-if="loading && !groups.length" class="empty-card">
       <text class="empty-title">加载中…</text>
     </view>
-    <view v-else-if="!items.length" class="empty-card">
+    <view v-else-if="!groups.length" class="empty-card">
       <text class="empty-title">还没有照片</text>
       <text class="empty-desc">在宝宝记录里上传检查单、日常照片后，会自动出现在这里。</text>
       <button class="main-btn" @click="goTimeline">去看时间线</button>
     </view>
-    <view v-else class="grid">
-      <view v-for="(item, idx) in items" :key="item.id" class="cell">
-        <image
-          class="thumb"
-          :src="item.thumb_url || item.url"
-          mode="aspectFill"
-          @click="previewAt(idx)"
-        />
-        <view class="cell-meta">
-          <text class="cell-type">{{ typeLabel(item.record_type) }}</text>
-          <text class="cell-date">{{ formatDateTime(item.occurred_at) }}</text>
+    <view v-else class="album-content">
+      <view v-for="group in groups" :key="group.type" class="album-group">
+        <view class="group-heading">
+          <text class="group-title">{{ typeLabel(group.type) }}</text>
+          <text class="group-caption">{{ group.next_cursor ? '已加载 ' : '' }}{{ group.records.length }} 条记录</text>
         </view>
-        <text class="cell-link" @click="openRecord(item.record_id)">查看来源 ›</text>
+        <scroll-view class="photo-scroll" scroll-x :show-scrollbar="false" @scrolltolower="loadMore(group)" :lower-threshold="50">
+        <view class="photo-wall">
+          <view v-for="record in group.records" :key="record.id" class="cell">
+            <view class="cover" @click="previewAt(record)">
+              <image class="thumb" :src="record.thumb_url || record.url" mode="aspectFill" />
+              <text v-if="record.photo_count > 1" class="photo-count">{{ record.photo_count }} 张</text>
+            </view>
+            <view class="cell-meta">
+              <text class="cell-date">{{ formatDateTime(record.occurred_at).slice(0, 10) }}</text>
+              <text class="cell-link" @click="openRecord(record.id)">查看记录 ›</text>
+            </view>
+          </view>
+          <view v-if="group.next_cursor" class="scroll-more" @click="loadMore(group)">{{ group.loading ? "加载中…" : "滑动加载更多 ›" }}</view>
+        </view>
+        </scroll-view>
       </view>
     </view>
 
-    <view v-if="hasMore" class="more-wrap">
-      <button class="ghost-btn" :loading="loadingMore" @click="loadMore">加载更多</button>
-    </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
-import { apiListBabyAttachments, type BabyAlbumAttachment } from "@/api/chuyaji";
+import { apiListAttachments, apiListAlbumRecords, type AlbumRecordPage } from "@/api/chuyaji";
 import { useSessionStore } from "@/store/session";
 import { BABY_TEMPLATES } from "@/utils/recordTypes";
 import { formatDateTime } from "@/utils/datetime";
 
 const session = useSessionStore();
 const babyId = ref(0);
-const items = ref<BabyAlbumAttachment[]>([]);
-const nextCursor = ref<string | undefined>(undefined);
-const hasMore = ref(true);
+type AlbumGroup = AlbumRecordPage & { loading: boolean };
+const groups = ref<AlbumGroup[]>([]);
 const loading = ref(false);
-const loadingMore = ref(false);
 
 onLoad((query: Record<string, string | undefined>) => {
   session.load();
@@ -59,7 +61,7 @@ onLoad((query: Record<string, string | undefined>) => {
 
 onShow(() => {
   if (!babyId.value) return;
-  void load(true);
+  void load();
 });
 
 function typeLabel(recordType: string) {
@@ -69,39 +71,48 @@ function typeLabel(recordType: string) {
   return hit?.label || recordType;
 }
 
-async function load(reset: boolean) {
+async function load() {
   if (!babyId.value) return;
-  if (reset) {
-    loading.value = true;
-    items.value = [];
-    nextCursor.value = undefined;
-    hasMore.value = true;
-  } else {
-    if (!hasMore.value || loadingMore.value) return;
-    loadingMore.value = true;
-  }
+  loading.value = true;
+  groups.value = [];
   try {
-    const res = await apiListBabyAttachments(babyId.value, 40, reset ? undefined : nextCursor.value);
-    const page = res.items || [];
-    items.value = reset ? page : [...items.value, ...page];
-    nextCursor.value = res.next_cursor || undefined;
-    hasMore.value = !!res.next_cursor;
-  } catch (e) {
-    console.error(e);
+    const res = await apiListAlbumRecords(babyId.value);
+    groups.value = res.groups.map((group) => ({ ...group, loading: false }));
+  } catch (error) {
+    console.error(error);
     uni.showToast({ title: "加载失败", icon: "none" });
   } finally {
     loading.value = false;
-    loadingMore.value = false;
   }
 }
 
-function loadMore() {
-  void load(false);
+async function loadMore(group: AlbumGroup) {
+  if (!group.next_cursor || group.loading) return;
+  group.loading = true;
+  try {
+    const res = await apiListAlbumRecords(babyId.value, group.type, group.next_cursor);
+    const page = res.groups[0];
+    if (page) {
+      group.records.push(...page.records);
+      group.next_cursor = page.next_cursor;
+    }
+  } catch (error) {
+    console.error(error);
+    uni.showToast({ title: "加载失败，请重试", icon: "none" });
+  } finally {
+    group.loading = false;
+  }
 }
 
-function previewAt(index: number) {
-  const urls = items.value.map((i) => i.url);
-  uni.previewImage({ urls, current: urls[index] });
+async function previewAt(record: AlbumRecordPage["records"][number]) {
+  try {
+    const res = await apiListAttachments(record.id);
+    const urls = res.items.map((item) => item.url);
+    if (urls.length) uni.previewImage({ urls, current: record.url });
+  } catch (error) {
+    console.error(error);
+    uni.showToast({ title: "照片加载失败", icon: "none" });
+  }
 }
 
 function openRecord(recordId: number) {
@@ -123,7 +134,6 @@ function goTimeline() {
   margin-bottom: $cj-gap-lg;
   padding-top: 4rpx;
 }
-
 .head-kicker {
   display: block;
   font-size: 21rpx;
@@ -132,21 +142,12 @@ function goTimeline() {
   margin-bottom: 8rpx;
   font-weight: 500;
 }
-
 .head-title {
   display: block;
-  font-size: 42rpx;
+  font-size: 40rpx;
   color: $cj-ink;
   font-weight: $cj-fw-display;
   letter-spacing: -0.5rpx;
-}
-
-.head-desc {
-  display: block;
-  margin-top: $cj-gap-sm;
-  font-size: 25rpx;
-  color: $cj-text-secondary;
-  line-height: 1.65;
 }
 
 .empty-card {
@@ -180,54 +181,20 @@ function goTimeline() {
   border: none !important;
 }
 
-.grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16rpx;
-}
-
-.cell {
-  width: calc(50% - 8rpx);
-  background: $cj-surface;
-  border: 1rpx solid $cj-border-faint;
-  border-radius: $cj-radius-lg;
-  box-shadow: $cj-shadow-xs;
-  overflow: hidden;
-  padding-bottom: 14rpx;
-}
-
-.thumb {
-  width: 100%;
-  height: 220rpx;
-  background: $cj-surface-2;
-  display: block;
-}
-
-.cell-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8rpx;
-  padding: 12rpx 14rpx 0;
-}
-
-.cell-type {
-  font-size: 22rpx;
-  color: $cj-ink;
-  font-weight: 500;
-}
-
-.cell-date {
-  font-size: 20rpx;
-  color: $cj-text-muted;
-}
-
-.cell-link {
-  display: block;
-  padding: 8rpx 14rpx 0;
-  font-size: 22rpx;
-  color: $cj-primary-dark;
-  font-weight: 500;
-}
+.album-group { margin-bottom: 36rpx; }
+.group-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16rpx; }
+.group-title { font-size: 30rpx; font-weight: $cj-fw-display; color: $cj-ink; }
+.group-caption { font-size: 21rpx; color: $cj-text-muted; }
+.photo-scroll { width: 100%; white-space: nowrap; }
+.photo-wall { display: inline-flex; gap: 12rpx; }
+.scroll-more { display: flex; align-items: center; justify-content: center; width: 150rpx; flex-shrink: 0; font-size: 21rpx; color: $cj-text-muted; }
+.cell { width: 205rpx; flex-shrink: 0; min-width: 0; overflow: hidden; border-radius: $cj-radius-lg; background: $cj-surface; }
+.cover { position: relative; }
+.photo-count { position: absolute; right: 8rpx; bottom: 8rpx; padding: 3rpx 10rpx; border-radius: 20rpx; background: rgba(0, 0, 0, .55); color: #fff; font-size: 19rpx; }
+.thumb { display: block; width: 100%; height: 205rpx; background: $cj-surface-2; }
+.cell-meta { padding: 10rpx 10rpx 12rpx; }
+.cell-date { display: block; font-size: 18rpx; color: $cj-text-muted; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-link { display: inline-block; margin-top: 6rpx; padding: 4rpx 0; font-size: 21rpx; color: $cj-primary-dark; }
 
 .more-wrap {
   margin-top: $cj-gap-lg;

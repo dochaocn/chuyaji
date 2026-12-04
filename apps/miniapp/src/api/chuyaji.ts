@@ -261,6 +261,17 @@ export async function apiListBabyAttachments(babyId: number, limit = 40, cursor?
   });
 }
 
+export interface AlbumRecordPage {
+  type: string;
+  records: { id: number; occurred_at: string; url: string; thumb_url: string; photo_count: number }[];
+  next_cursor: number;
+}
+
+export async function apiListAlbumRecords(babyId: number, recordType?: string, cursor?: number) {
+  const qs = queryString({ view: "records", record_type: recordType, record_cursor: cursor });
+  return request<{ groups: AlbumRecordPage[] }>({ path: `/api/v1/babies/${babyId}/attachments?${qs}` });
+}
+
 export async function apiDeleteAttachment(id: number) {
   return request<unknown>({ path: `/api/v1/attachments/${id}`, method: "DELETE" });
 }
