@@ -60,11 +60,23 @@
       </view>
       <view class="field">
         <text class="lab">喂养间隔</text>
-        <view class="input-with-unit">
-          <input v-model="feedingIntervalHours" class="input" type="digit" placeholder="例如 3" />
-          <text class="input-unit">h 小时</text>
+        <view class="interval-row">
+          <view class="interval-item">
+            <text class="interval-name">奶粉 / 混合</text>
+            <view class="input-with-unit">
+              <input v-model="feedingIntervalHours" class="input" type="digit" placeholder="例如 3" />
+              <text class="input-unit">小时</text>
+            </view>
+          </view>
+          <view class="interval-item">
+            <text class="interval-name">母乳</text>
+            <view class="input-with-unit">
+              <input v-model="breastFeedingIntervalHours" class="input" type="digit" placeholder="例如 2" />
+              <text class="input-unit">小时</text>
+            </view>
+          </view>
         </view>
-        <text class="field-hint">用于首页估算下次喂养时间，留空表示暂不计算。</text>
+        <text class="field-hint">首页按最近一次喂养方式估算下次时间。留空表示该方式暂不计算。</text>
       </view>
       <view class="field">
         <text class="lab">备注</text>
@@ -98,6 +110,7 @@ const birthHeightCM = ref("");
 const birthHospital = ref("");
 const feedingType = ref("");
 const feedingIntervalHours = ref("");
+const breastFeedingIntervalHours = ref("");
 const note = ref("");
 
 onLoad((query: Record<string, string | undefined>) => {
@@ -163,6 +176,9 @@ async function loadExisting() {
     birthHospital.value = baby.birth_hospital || "";
     feedingType.value = baby.feeding_type || "";
     feedingIntervalHours.value = baby.feeding_interval_hours ? String(baby.feeding_interval_hours) : "";
+    breastFeedingIntervalHours.value = baby.breast_feeding_interval_hours
+      ? String(baby.breast_feeding_interval_hours)
+      : "";
     note.value = baby.note || "";
   } catch (error) {
     console.error(error);
@@ -177,7 +193,12 @@ async function save() {
   }
   const feedingInterval = toNumber(feedingIntervalHours.value);
   if (feedingIntervalHours.value.trim() && (!feedingInterval || feedingInterval < 0)) {
-    uni.showToast({ title: "请输入大于 0 的喂养间隔", icon: "none" });
+    uni.showToast({ title: "请输入大于 0 的奶粉和混合间隔", icon: "none" });
+    return;
+  }
+  const breastInterval = toNumber(breastFeedingIntervalHours.value);
+  if (breastFeedingIntervalHours.value.trim() && (!breastInterval || breastInterval < 0)) {
+    uni.showToast({ title: "请输入大于 0 的母乳间隔", icon: "none" });
     return;
   }
   loading.value = true;
@@ -193,6 +214,7 @@ async function save() {
       birth_hospital: birthHospital.value.trim() || undefined,
       feeding_type: feedingType.value.trim() || undefined,
       feeding_interval_hours: feedingInterval ?? 0,
+      breast_feeding_interval_hours: breastInterval ?? 0,
       note: note.value.trim() || undefined,
     };
     const result = babyId.value ? await apiPatchBaby(babyId.value, body) : await apiCreateBaby(body);
@@ -321,6 +343,23 @@ async function save() {
 .input-unit {
   flex-shrink: 0;
   font-size: 25rpx;
+  color: $cj-text-secondary;
+}
+
+.interval-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.interval-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.interval-name {
+  display: block;
+  margin-bottom: 8rpx;
+  font-size: 22rpx;
   color: $cj-text-secondary;
 }
 
