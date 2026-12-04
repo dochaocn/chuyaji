@@ -55,22 +55,23 @@ type FamilyInvite struct {
 }
 
 type Baby struct {
-	ID            uint64 `gorm:"primaryKey"`
-	UserID        uint64 `gorm:"index;not null"`
-	FamilyID      uint64 `gorm:"index;not null"`
-	Nickname      string `gorm:"size:64;not null"`
-	Gender        string `gorm:"size:8"`
-	LMPDate       *time.Time
-	EDDDate       *time.Time
-	BirthDate     *time.Time
-	BirthWeightG  *int
-	BirthHeightCM *float64
-	BirthHospital string  `gorm:"size:128"`
-	FeedingType   string  `gorm:"size:32"`
-	FeedInterval  float64 `gorm:"column:feeding_interval_hours;not null;default:0"`
-	Note          string  `gorm:"size:1024"`
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID                 uint64 `gorm:"primaryKey"`
+	UserID             uint64 `gorm:"index;not null"`
+	FamilyID           uint64 `gorm:"index;not null"`
+	Nickname           string `gorm:"size:64;not null"`
+	Gender             string `gorm:"size:8"`
+	LMPDate            *time.Time
+	EDDDate            *time.Time
+	BirthDate          *time.Time
+	BirthWeightG       *int
+	BirthHeightCM      *float64
+	BirthHospital      string  `gorm:"size:128"`
+	FeedingType        string  `gorm:"size:32"`
+	FeedInterval       float64 `gorm:"column:feeding_interval_hours;not null;default:0"`
+	BreastFeedInterval float64 `gorm:"column:breast_feeding_interval_hours;not null;default:0"`
+	Note               string  `gorm:"size:1024"`
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type Mother struct {

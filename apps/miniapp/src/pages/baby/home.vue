@@ -203,6 +203,7 @@ const dashboard = ref<{
     edd_date?: string;
     lmp_date?: string;
     feeding_interval_hours?: number;
+    breast_feeding_interval_hours?: number;
   } | null;
   phase_summary?: { stage: "prenatal" | "postnatal"; record_count: number };
   latest_records: RecordItem[];
@@ -214,6 +215,7 @@ const babies = ref<Baby[]>([]);
 const showQuickSheet = ref(false);
 const quickTemplate = ref<RecordTemplate | null>(null);
 const lastFeedingRecordAt = ref("");
+const lastFeedingType = ref("");
 const countdownNow = ref(Date.now());
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -275,8 +277,15 @@ const diaperStatusLabel = computed(() => {
 });
 const feedingTodayCount = computed(() => dailySummary.value?.feeding?.count ?? 0);
 
+/** 奶粉、混合，以及未填写方式的记录，用奶粉/混合间隔；母乳用母乳间隔。 */
+function feedingIntervalHoursFor(type: string) {
+  const profile = dashboard.value?.profile;
+  if (type === "breast") return profile?.breast_feeding_interval_hours ?? 0;
+  return profile?.feeding_interval_hours ?? 0;
+}
+
 const nextFeedingAt = computed(() => {
-  const intervalHours = dashboard.value?.profile?.feeding_interval_hours ?? 0;
+  const intervalHours = feedingIntervalHoursFor(lastFeedingType.value);
   const lastFeedingTime = Date.parse(lastFeedingRecordAt.value);
   if (intervalHours <= 0 || !Number.isFinite(lastFeedingTime)) return null;
   return lastFeedingTime + intervalHours * 60 * 60 * 1000;
@@ -288,10 +297,21 @@ const nextFeedingTimeLabel = computed(() => {
 });
 
 const feedingRemainingLabel = computed(() => {
-  if (!(dashboard.value?.profile?.feeding_interval_hours ?? 0)) {
+  const profile = dashboard.value?.profile;
+  const formulaHours = profile?.feeding_interval_hours ?? 0;
+  const breastHours = profile?.breast_feeding_interval_hours ?? 0;
+  if (formulaHours <= 0 && breastHours <= 0) {
     return "请在宝宝档案中设置喂养间隔";
   }
-  if (!lastFeedingRecordAt.value || nextFeedingAt.value === null) {
+  if (!lastFeedingRecordAt.value) {
+    return "记录一次喂养后开始计算";
+  }
+  if (feedingIntervalHoursFor(lastFeedingType.value) <= 0) {
+    return lastFeedingType.value === "breast"
+      ? "请在宝宝档案中设置母乳间隔"
+      : "请在宝宝档案中设置奶粉和混合间隔";
+  }
+  if (nextFeedingAt.value === null) {
     return "记录一次喂养后开始计算";
   }
   const remainingMs = nextFeedingAt.value - countdownNow.value;
@@ -431,18 +451,23 @@ async function loadDashboard() {
     if (data.profile?.id) {
       session.setBaby(data.profile.id);
       lastFeedingRecordAt.value = "";
+      lastFeedingType.value = "";
       try {
         const feedingPage = await apiListRecords(data.profile.id, {
           limit: 1,
           phase: "postnatal",
           record_type: "feeding",
         });
-        lastFeedingRecordAt.value = feedingPage.items?.[0]?.occurred_at || "";
+        const latest = feedingPage.items?.[0];
+        lastFeedingRecordAt.value = latest?.occurred_at || "";
+        const feedingType = latest?.payload?.feeding_type;
+        lastFeedingType.value = typeof feedingType === "string" ? feedingType : "";
       } catch (error) {
         console.error(error);
       }
     } else {
       lastFeedingRecordAt.value = "";
+      lastFeedingType.value = "";
     }
   } catch (error) {
     console.error(error);

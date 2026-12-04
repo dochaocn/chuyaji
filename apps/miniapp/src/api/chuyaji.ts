@@ -14,6 +14,7 @@ export interface Baby {
   birth_hospital?: string;
   feeding_type?: string;
   feeding_interval_hours?: number;
+  breast_feeding_interval_hours?: number;
   note?: string;
 }
 
