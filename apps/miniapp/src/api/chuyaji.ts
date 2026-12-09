@@ -185,12 +185,14 @@ export type BabyDailySummary = {
   date: string;
   feeding: DailyMetricBucket;
   diaper: DailyMetricBucket;
+  diaper_change?: DailyMetricBucket;
 };
 
 export type BabyWeekRhythmDay = {
   date: string;
   feeding_ml: number;
   diaper_times: number;
+  diaper_change_times?: number;
 };
 
 export async function apiBabyDashboard(babyId?: number, recordsLimit = 20, recordsDays?: number) {

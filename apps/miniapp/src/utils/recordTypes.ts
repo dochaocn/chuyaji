@@ -222,6 +222,40 @@ const postnatalTemplates: RecordTemplate[] = [
     },
   },
   {
+    value: "diaper_change",
+    label: "尿不湿",
+    entryLabel: "尿不湿",
+    mode: "quick",
+    recommendedFields: [
+      { key: "times", label: "次数", type: "number", placeholder: "例如 1" },
+      {
+        key: "urine_amount",
+        label: "尿量",
+        type: "select",
+        options: [
+          { value: "heavy", label: "多" },
+          { value: "normal", label: "适中" },
+          { value: "light", label: "少" },
+        ],
+      },
+      {
+        key: "with_stool",
+        label: "伴随大便",
+        type: "select",
+        options: [
+          { value: "no", label: "否" },
+          { value: "yes", label: "是" },
+        ],
+      },
+    ],
+    optionalFields: [],
+    autoSummary: (payload) => {
+      const times = Number(payload.times);
+      if (Number.isFinite(times) && times > 0) return `尿不湿 ${times} 次`;
+      return "尿不湿已记录";
+    },
+  },
+  {
     value: "growth",
     label: "生长",
     entryLabel: "生长",
@@ -352,8 +386,8 @@ const postnatalTemplates: RecordTemplate[] = [
   },
 ];
 
-/** 首页日常记录类型（喂养/排便）；生长改由生长趋势页进入 */
-export const ACTIVE_POSTNATAL_TYPES = ["feeding", "diaper"] as const;
+/** 首页日常记录类型（喂养/排便/尿不湿）；生长改由生长趋势页进入 */
+export const ACTIVE_POSTNATAL_TYPES = ["feeding", "diaper", "diaper_change"] as const;
 
 export const BABY_TEMPLATES = {
   prenatal: prenatalTemplates,

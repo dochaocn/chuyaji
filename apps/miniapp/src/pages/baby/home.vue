@@ -65,6 +65,13 @@
                 <text>{{ diaperStatusLabel }}</text>
               </view>
             </view>
+            <view class="daily-card" @click="onDailyCardTap('diaper_change')">
+              <text class="daily-label">尿不湿</text>
+              <text class="daily-main">{{ diaperChangeTotalLabel }}</text>
+              <view class="daily-meta">
+                <text>{{ diaperChangeMetaLabel }}</text>
+              </view>
+            </view>
           </view>
         </view>
 
@@ -77,13 +84,14 @@
         <view v-if="isPostnatalStage && weekRhythm.length" class="panel">
           <view class="panel-head">
             <text class="panel-title">近 7 天</text>
-            <text class="panel-date">奶 ml · 便次</text>
+            <text class="panel-date">奶 ml · 便次 · 尿次</text>
           </view>
           <view class="rhythm">
             <view class="rhythm-legend">
               <text class="rhythm-legend-date"> </text>
               <text>奶</text>
               <text>便</text>
+              <text>尿</text>
             </view>
             <view
               v-for="day in weekRhythm"
@@ -94,6 +102,7 @@
               <text class="rhythm-date">{{ day.label }}</text>
               <text class="rhythm-val">{{ day.feedingLabel }}</text>
               <text class="rhythm-val">{{ day.diaperLabel }}</text>
+              <text class="rhythm-val">{{ day.diaperChangeLabel }}</text>
             </view>
           </view>
         </view>
@@ -273,6 +282,23 @@ const diaperTotalLabel = computed(() => {
   return `${times} 次`;
 });
 
+const diaperChangeTotalLabel = computed(() => {
+  const times = dailySummary.value?.diaper_change?.total_times ?? 0;
+  return `${times} 次`;
+});
+
+/** 当日尿不湿状态：有记录显示最近一次时间，无记录显示 — */
+const diaperChangeMetaLabel = computed(() => {
+  const summary = dailySummary.value?.diaper_change;
+  if (!summary?.count) return "—";
+  const lastAt = summary.last_at;
+  if (lastAt) {
+    const hm = formatDateTime(lastAt);
+    return `最近 ${hm.split(" ")[1] || hm}`;
+  }
+  return "已记录";
+});
+
 /** 当日排便状态：有异常性状记「异常」，其余（含未填性状）记「正常」，当天无记录显示 — */
 const diaperStatusLabel = computed(() => {
   const summary = dailySummary.value?.diaper;
@@ -294,6 +320,7 @@ const weekRhythm = computed(() => {
       isToday,
       feedingLabel: day.feeding_ml > 0 ? String(day.feeding_ml) : "—",
       diaperLabel: day.diaper_times > 0 ? String(day.diaper_times) : "—",
+      diaperChangeLabel: (day.diaper_change_times ?? 0) > 0 ? String(day.diaper_change_times) : "—",
     };
   });
 });
@@ -519,7 +546,7 @@ function onSwitchBaby() {
   });
 }
 
-function onDailyCardTap(value: "feeding" | "diaper") {
+function onDailyCardTap(value: "feeding" | "diaper" | "diaper_change") {
   const tmpl = dailyTemplates.value.find((t) => t.value === value);
   if (tmpl) onDailyRecord(tmpl);
 }

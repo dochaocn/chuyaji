@@ -240,7 +240,7 @@ import { shanghaiParts, shanghaiWallClockToISO } from "@/utils/datetime";
 const session = useSessionStore();
 
 /** 成长期日常记录：同一张表单，不选阶段和类型 */
-const SIMPLE_RECORD_TYPES = new Set(["feeding", "diaper", "growth", "development", "illness"]);
+const SIMPLE_RECORD_TYPES = new Set(["feeding", "diaper", "diaper_change", "growth", "development", "illness"]);
 
 const babyId = ref(0);
 const recordId = ref(0);

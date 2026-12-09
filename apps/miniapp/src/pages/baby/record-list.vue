@@ -62,6 +62,11 @@
             <text>日均 {{ diaperRangeStats.average }}次</text>
             <text>总计 {{ diaperRangeStats.total }}次</text>
           </view>
+          <view v-if="diaperChangeRangeStats" class="range-summary-line">
+            <text class="range-summary-label">尿不湿</text>
+            <text>日均 {{ diaperChangeRangeStats.average }}次</text>
+            <text>总计 {{ diaperChangeRangeStats.total }}次</text>
+          </view>
         </view>
 
         <view v-if="loading && !records.length" class="placeholder">加载中…</view>
@@ -217,9 +222,11 @@ type BabyRecordGroup = {
 
 const feedingRangeStats = ref<{ average: number; total: number } | null>(null);
 const diaperRangeStats = ref<{ average: number; total: number } | null>(null);
+const diaperChangeRangeStats = ref<{ average: number; total: number } | null>(null);
 const rangeRecordCount = ref<number | null>(null);
 let feedingStatsRequestId = 0;
 let diaperStatsRequestId = 0;
+let diaperChangeStatsRequestId = 0;
 let rangeCountRequestId = 0;
 
 function phaseChipActive(val: PhaseChipValue) {
@@ -342,6 +349,7 @@ async function loadRecords(reset = false) {
     void loadRangeRecordCount();
     void loadFeedingRangeStats();
     void loadDiaperRangeStats();
+    void loadDiaperChangeRangeStats();
   } else {
     if (!hasMore.value || loadingMore.value) return;
     loadingMore.value = true;
@@ -436,7 +444,7 @@ function shouldExcludeTodayFromRange(): boolean {
   return end !== null && end >= today && (start === null || start < today);
 }
 
-function shouldShowRangeStats(recordType: "feeding" | "diaper") {
+function shouldShowRangeStats(recordType: "feeding" | "diaper" | "diaper_change") {
   return selectedPhase.value !== "prenatal" &&
     (selectedTypes.value.size === 0 || selectedTypes.value.has(recordType));
 }
@@ -455,8 +463,15 @@ async function loadDiaperRangeStats() {
   diaperRangeStats.value = await loadRecordRangeStats("diaper", "times", () => requestId === diaperStatsRequestId);
 }
 
+async function loadDiaperChangeRangeStats() {
+  const requestId = ++diaperChangeStatsRequestId;
+  diaperChangeRangeStats.value = null;
+  if (!babyId.value || !shouldShowRangeStats("diaper_change")) return;
+  diaperChangeRangeStats.value = await loadRecordRangeStats("diaper_change", "times", () => requestId === diaperChangeStatsRequestId);
+}
+
 async function loadRecordRangeStats(
-  recordType: "feeding" | "diaper",
+  recordType: "feeding" | "diaper" | "diaper_change",
   amountKey: "amount_ml" | "times",
   isCurrent: () => boolean
 ) {

@@ -1240,6 +1240,13 @@ components:
               properties:
                 count: { type: integer }
                 total_times: { type: integer }
+            diaper_change:
+              type: object
+              description: 尿不湿：每日换尿不湿次数（times 缺省按 1 累计）
+              properties:
+                count: { type: integer }
+                total_times: { type: integer }
+                last_at: { type: string, format: date-time, nullable: true }
 
     MotherDashboard:
       type: object

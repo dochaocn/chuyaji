@@ -50,6 +50,7 @@ function consistencySummary(values: string[]) {
 function dayBrief(date: string, today: string, records: RecordItem[]): VisitDay {
   const feedings = records.filter((item) => item.record_type === "feeding");
   const diapers = records.filter((item) => item.record_type === "diaper");
+  const diaperChanges = records.filter((item) => item.record_type === "diaper_change");
   const illnesses = records
     .filter((item) => item.record_type === "illness")
     .slice()
@@ -87,6 +88,28 @@ function dayBrief(date: string, today: string, records: RecordItem[]): VisitDay 
     ? `${Math.round(diaperTimes)} 次${consistency ? ` · ${consistency}` : ""}`
     : "没有记录";
 
+  let changeTimes = 0;
+  const urineCounts = new Map<string, number>();
+  let stoolCount = 0;
+  for (const item of diaperChanges) {
+    const times = payloadNumber(item.payload, "times");
+    changeTimes += times > 0 ? times : 1;
+    const urine = payloadText(item.payload, "urine_amount");
+    if (urine) urineCounts.set(urine, (urineCounts.get(urine) || 0) + 1);
+    if (payloadText(item.payload, "with_stool") === "yes") stoolCount += 1;
+  }
+  const urineLabels: Record<string, string> = { heavy: "多", normal: "适中", light: "少" };
+  const changeParts: string[] = [];
+  if (changeTimes > 0) changeParts.push(`${Math.round(changeTimes)} 次`);
+  for (const [key, count] of urineCounts) {
+    const label = urineLabels[key] || key;
+    changeParts.push(`${label} ${count}`);
+  }
+  if (stoolCount > 0) changeParts.push(`伴随大便 ${stoolCount}`);
+  const diaperChangeValue = diaperChanges.length
+    ? (changeParts.length ? changeParts.join(" · ") : "已记录")
+    : "没有记录";
+
   const fevers: string[] = [];
   const meds: string[] = [];
   for (const item of illnesses) {
@@ -99,16 +122,17 @@ function dayBrief(date: string, today: string, records: RecordItem[]): VisitDay 
     if (temp > 0 || symptom || diagnosis) fevers.push(feverBits.join(" "));
     if (medication) meds.push([time, medication].filter(Boolean).join(" "));
   }
-  const notes = records.filter((item) => ["feeding", "diaper", "illness"].includes(item.record_type))
+  const notes = records.filter((item) => ["feeding", "diaper", "diaper_change", "illness"].includes(item.record_type))
     .map((item) => {
       const note = payloadText(item.payload, "note");
-      const label = item.record_type === "feeding" ? "喂养" : item.record_type === "diaper" ? "排便" : "生病";
+      const label = item.record_type === "feeding" ? "喂养" : item.record_type === "diaper" ? "排便" : item.record_type === "diaper_change" ? "尿不湿" : "生病";
       return note ? [shanghaiHm(item.occurred_at), label, note].filter(Boolean).join(" ") : "";
     }).filter(Boolean);
 
   const lines: VisitLine[] = [
     { label: "喂养", value: feedings.length ? feedingParts.join(" · ") : "没有记录" },
     { label: "大便", value: diaperValue },
+    { label: "尿不湿", value: diaperChangeValue },
     { label: "发热", value: fevers.length ? fevers.join("；") : "未记录" },
     { label: "用药", value: meds.length ? meds.join("；") : "未记录" },
     ...(notes.length ? [{ label: "备注", value: notes.join("；") }] : []),
@@ -126,7 +150,7 @@ export function buildVisitBrief(nickname: string, now: Date, records: RecordItem
   const byDate = new Map<string, RecordItem[]>();
   for (const date of dates) byDate.set(date, []);
   for (const item of records) {
-    if (item.record_type !== "feeding" && item.record_type !== "diaper" && item.record_type !== "illness") continue;
+    if (item.record_type !== "feeding" && item.record_type !== "diaper" && item.record_type !== "diaper_change" && item.record_type !== "illness") continue;
     const date = shanghaiYmd(item.occurred_at);
     const bucket = byDate.get(date);
     if (bucket) bucket.push(item);

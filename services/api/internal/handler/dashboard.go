@@ -139,8 +139,8 @@ func payloadFloat(payload map[string]any, key string) float64 {
 func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 	dayStart, dayEnd, dateStr := shanghaiDayBounds(now)
 
-	var feedCount, diaperCount int
-	var feedML, feedDur, diaperTimes float64
+	var feedCount, diaperCount, diaperChangeCount int
+	var feedML, feedDur, diaperTimes, diaperChangeTimes float64
 	var feedLastAt, diaperLastAt time.Time
 	var diaperLastConsistency string
 	var diaperHasLast bool
@@ -148,7 +148,7 @@ func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 	var rows []model.Record
 	if err := h.DB.Where(
 		"baby_id = ? AND phase = ? AND record_type IN ? AND occurred_at >= ? AND occurred_at < ?",
-		babyID, "postnatal", []string{"feeding", "diaper"}, dayStart, dayEnd,
+		babyID, "postnatal", []string{"feeding", "diaper", "diaper_change"}, dayStart, dayEnd,
 	).Find(&rows).Error; err == nil {
 		for i := range rows {
 			var payload map[string]any
@@ -180,6 +180,13 @@ func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 					}
 					diaperHasLast = true
 				}
+			case "diaper_change":
+				diaperChangeCount++
+				changeTimes := payloadFloat(payload, "times")
+				if changeTimes <= 0 {
+					changeTimes = 1
+				}
+				diaperChangeTimes += changeTimes
 			}
 		}
 	}
@@ -198,6 +205,11 @@ func (h *Handler) buildBabyDailySummaryAt(babyID uint64, now time.Time) gin.H {
 			"last_consistency": diaperLastConsistency,
 			"last_at":          nullableTime(diaperLastAt),
 		},
+		"diaper_change": gin.H{
+			"count":       diaperChangeCount,
+			"total_times": int(diaperChangeTimes + 0.5),
+			"last_at":     nil,
+		},
 	}
 }
 
@@ -208,8 +220,9 @@ func (h *Handler) buildBabyWeekRhythm(babyID uint64, now time.Time) []gin.H {
 	since := dayStart.AddDate(0, 0, -6)
 
 	type dayAcc struct {
-		feedML float64
-		diaper float64
+		feedML       float64
+		diaper       float64
+		diaperChange float64
 	}
 	order := make([]string, 7)
 	buckets := make(map[string]*dayAcc, 7)
@@ -222,7 +235,7 @@ func (h *Handler) buildBabyWeekRhythm(babyID uint64, now time.Time) []gin.H {
 	var rows []model.Record
 	err := h.DB.Where(
 		"baby_id = ? AND phase = ? AND record_type IN ? AND occurred_at >= ? AND occurred_at < ?",
-		babyID, "postnatal", []string{"feeding", "diaper"}, since, dayEnd,
+		babyID, "postnatal", []string{"feeding", "diaper", "diaper_change"}, since, dayEnd,
 	).Find(&rows).Error
 	if err == nil {
 		loc := shanghaiLocation()
@@ -245,6 +258,12 @@ func (h *Handler) buildBabyWeekRhythm(babyID uint64, now time.Time) []gin.H {
 					times = 1
 				}
 				bucket.diaper += times
+			case "diaper_change":
+				changeTimes := payloadFloat(payload, "times")
+				if changeTimes <= 0 {
+					changeTimes = 1
+				}
+				bucket.diaperChange += changeTimes
 			}
 		}
 	}
@@ -253,9 +272,10 @@ func (h *Handler) buildBabyWeekRhythm(babyID uint64, now time.Time) []gin.H {
 	for _, date := range order {
 		bucket := buckets[date]
 		out = append(out, gin.H{
-			"date":         date,
-			"feeding_ml":   int(bucket.feedML + 0.5),
-			"diaper_times": int(bucket.diaper + 0.5),
+			"date":                date,
+			"feeding_ml":          int(bucket.feedML + 0.5),
+			"diaper_times":        int(bucket.diaper + 0.5),
+			"diaper_change_times": int(bucket.diaperChange + 0.5),
 		})
 	}
 	return out

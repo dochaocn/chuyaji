@@ -61,6 +61,9 @@ func TestBabyDailySummaryUsesShanghaiDay(t *testing.T) {
 		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 23, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":80}`))},
 		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 29, 1, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":50}`))},
 		{BabyID: babyID, Phase: "prenatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 12, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":999}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper_change", OccurredAt: time.Date(2026, 11, 28, 8, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"times":2,"urine_amount":"heavy"}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper_change", OccurredAt: time.Date(2026, 11, 28, 14, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper_change", OccurredAt: time.Date(2026, 11, 29, 10, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"times":1}`))},
 	}
 	for i := range rows {
 		if err := db.Create(&rows[i]).Error; err != nil {
@@ -77,6 +80,10 @@ func TestBabyDailySummaryUsesShanghaiDay(t *testing.T) {
 	feeding := summary["feeding"].(gin.H)
 	if feeding["count"] != 2 || feeding["total_ml"] != 200 {
 		t.Fatalf("feeding = %#v", feeding)
+	}
+	diaperChange := summary["diaper_change"].(gin.H)
+	if diaperChange["count"] != 2 || diaperChange["total_times"] != 3 {
+		t.Fatalf("diaper_change = %#v", diaperChange)
 	}
 	if _, ok := summary["sleep"]; ok {
 		t.Fatalf("sleep summary still present: %#v", summary["sleep"])
@@ -97,7 +104,7 @@ func TestBabyDailySummaryUsesShanghaiDay(t *testing.T) {
 	for _, b := range buckets {
 		got[b.Date] = b.BabyRecords
 	}
-	if got["2026-11-28"] != 2 || got["2026-11-29"] != 1 {
+	if got["2026-11-28"] != 4 || got["2026-11-29"] != 2 {
 		t.Fatalf("buckets = %#v", got)
 	}
 }
@@ -113,6 +120,8 @@ func TestBabyWeekRhythmUsesShanghaiDays(t *testing.T) {
 		{BabyID: babyID, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 29, 1, 30, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":50}`))},
 		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper", OccurredAt: time.Date(2026, 11, 28, 9, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"times":2}`))},
 		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper", OccurredAt: time.Date(2026, 11, 26, 9, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper_change", OccurredAt: time.Date(2026, 11, 28, 8, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"times":2}`))},
+		{BabyID: babyID, Phase: "postnatal", RecordType: "diaper_change", OccurredAt: time.Date(2026, 11, 28, 14, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{}`))},
 		{BabyID: babyID, Phase: "prenatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 12, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":999}`))},
 		{BabyID: 8, Phase: "postnatal", RecordType: "feeding", OccurredAt: time.Date(2026, 11, 28, 12, 0, 0, 0, loc), Payload: datatypes.JSON([]byte(`{"amount_ml":999}`))},
 	}
@@ -139,7 +148,7 @@ func TestBabyWeekRhythmUsesShanghaiDays(t *testing.T) {
 		t.Fatalf("first day = %#v", byDate["2026-11-22"])
 	}
 	today := byDate["2026-11-28"]
-	if today["feeding_ml"] != 200 || today["diaper_times"] != 2 {
+	if today["feeding_ml"] != 200 || today["diaper_times"] != 2 || today["diaper_change_times"] != 3 {
 		t.Fatalf("today = %#v", today)
 	}
 	if _, ok := today["sleep_min"]; ok {
@@ -148,7 +157,7 @@ func TestBabyWeekRhythmUsesShanghaiDays(t *testing.T) {
 	if byDate["2026-11-26"]["diaper_times"] != 1 {
 		t.Fatalf("earlier = %#v", byDate["2026-11-26"])
 	}
-	if byDate["2026-11-23"]["feeding_ml"] != 0 || byDate["2026-11-23"]["diaper_times"] != 0 {
+	if byDate["2026-11-23"]["feeding_ml"] != 0 || byDate["2026-11-23"]["diaper_times"] != 0 || byDate["2026-11-23"]["diaper_change_times"] != 0 {
 		t.Fatalf("empty day = %#v", byDate["2026-11-23"])
 	}
 }
