@@ -189,6 +189,16 @@ const postnatalTemplates: RecordTemplate[] = [
     recommendedFields: [
       { key: "times", label: "次数", type: "number", placeholder: "例如 3" },
       {
+        key: "stool_amount",
+        label: "便量",
+        type: "select",
+        options: [
+          { value: "heavy", label: "多" },
+          { value: "normal", label: "适中" },
+          { value: "light", label: "少" },
+        ],
+      },
+      {
         key: "consistency",
         label: "性状",
         type: "select",
